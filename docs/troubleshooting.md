@@ -1,0 +1,39 @@
+# 疑難排解
+
+## 建置
+
+| 症狀 | 可能原因與處理 |
+|---|---|
+| 容器裡 `bash rx-lamp-bridge/firmware/make_project.sh` 找不到檔案 | 容器啟動後停在 `/opt/espressif/esp-matter`，先 `cd /work` |
+| 容器裡找不到 `/dev/ttyACM0` | `docker run` 時板子還沒插上，或序列埠名稱不同；插好後重開容器 |
+| `./install.sh` 編譯 pandas 失敗、`Python.h: No such file or directory` | 系統 Python 太新（3.13／3.14），改用 Docker |
+| `gn command was not found` | esp-matter 的 `install.sh` 沒跑完，或這個終端機沒有 `source …/esp-matter/export.sh` |
+| 編譯錯誤在 `color_temperature` 那幾行 | 不是 esp-matter release/v1.5，欄位名稱不同。切回 v1.5，或先在 menuconfig 關掉色溫 |
+| menuconfig 的 RX lamp bridge 沒有 Setup passcode | build 資料夾裡的 `main/Kconfig.projbuild` 是舊版，或 `CONFIG_CUSTOM_COMMISSIONABLE_DATA_PROVIDER` 沒開。最簡單是刪掉 build 資料夾重新產生；或到 **Component config → ESP Matter → Commissionable Data Provider options** 選 **Commissionable Data - Custom** |
+| 主機刪不掉 build 資料夾 | 檔案是容器用 root 建的，用 `sudo rm -rf` |
+| `Permission denied: '/dev/ttyACM0'`（原生安裝） | `sudo usermod -aG dialout $USER`，登出再登入 |
+| WSL 裡看不到開發板 | 每次插上板子都要重新 `usbipd attach --wsl --busid …` |
+
+## Matter／Google Home
+
+| 症狀 | 可能原因與處理 |
+|---|---|
+| log 沒印出 QR code | 已經加入過 Google Home 就不會自動印，打 `rx codes` |
+| Google Home 找不到輸入配對碼的地方 | 在掃 QR code 的相機畫面下方，「不使用 QR 圖碼進行設定」 |
+| Google Home 說找不到裝置／無法加入 | Developer Console 的 VID/PID 和 log 不一致、帳號不同，或手機沒開藍牙 |
+| 加入時驗證憑證失敗 | VID/PID 被改掉了；測試憑證只對 0xFFF1／0x8000 有效 |
+| 加入後 Nest Audio 控制不到 | ESP32 和 Nest Audio 不在同一個網段，或網路開了用戶端隔離 |
+| 連錯 Wi-Fi | Google Home 移除裝置 → `matter esp factoryreset` → 手機切到正確 Wi-Fi → 重新加入 |
+| `could not build the SPAKE2+ verifier` 後重開 | 很少見；確認密碼在 1～99999998 之間，重新 build |
+
+## BLE／燈
+
+| 症狀 | 可能原因與處理 |
+|---|---|
+| `adv start failed rc=…` | 廣播間隔不被接受：menuconfig 把 Advertising interval 改成 100 |
+| `BLE busy with Matter commissioning` | 配網視窗還開著，配網完成後再試 |
+| `BLE was shut down` | `CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING` 沒有關掉；刪掉 `sdkconfig` 重新 build |
+| `rx pair` 燈沒反應 | 上電後送得太晚；或燈要的是 `rx pair 0 5`；也可以先用手機 App 確認燈還能正常配對 |
+| `erase-flash` 後燈不聽 ESP32 的 | erase-flash 會清掉遙控器位址，燈要重新 `rx pair`。之後重設請用 `matter esp factoryreset` |
+| Google 說「調暖一點」燈反而變冷 | menuconfig 關掉「Colour temperature value 0 means warm」 |
+| Python 工具 `status 0x0C (Command Disallowed)` | BlueZ 正在用 extended advertising，改用 `--backend btmgmt` 或專用的 USB 藍牙接收器 |

@@ -1,0 +1,111 @@
+# rx-lamp-bridge
+
+讓 **Nest Audio／Google Home** 透過 **Matter** 聲控一款只認手機 App BLE 廣播的吸頂燈，不需要 Home Assistant，也不需要廠商雲端。
+
+```mermaid
+flowchart LR
+    NA["Nest Audio<br/>(Matter 控制器)"] -- "Matter over Wi-Fi" --> ESP["ESP32-C5 橋接器"]
+    ESP -- "BLE 廣播" --> LAMP["BLE 燈"]
+    APP["手機 App"] -- "BLE 廣播" --> LAMP
+    APP -. "被動監聽，同步狀態" .-> ESP
+```
+
+```
+「Hey Google，開客廳燈」
+Nest Audio ──Matter/Wi-Fi──▶ ESP32 ──BLE 廣播──▶ 燈
+手機 App ─────────BLE 廣播────────────────▶ 燈（ESP32 也在旁邊聽，更新 Google Home 的狀態）
+```
+
+這款燈由 Android App `rx_lightcontrol`（`com.deep.smartmeicontrol`）控制。App 不走 Wi-Fi 或雲端，而是發一段混淆過的 BLE 廣播。本專案把這套協定逆向出來，再讓一顆 ESP32 同時扮演：
+
+- 對 Google 來說，一盞 **Matter Wi-Fi 燈**
+- 對真正的燈來說，一支**新的 BLE 遙控器**
+
+## 功能
+
+- 開關、亮度、色溫，可以用 Google Home App 或 Nest Audio 語音控制
+- 一顆 ESP32 可以控制最多 8 盞燈，每盞是一個 Matter 端點
+- 監聽手機 App 的操作，讓 Google Home 上的狀態跟著更新
+- 序列埠 `rx` 指令：配對、測試、監聽、印出配對碼
+- 可在 menuconfig 自訂 Matter 配對密碼、選配一顆實體配對按鈕
+- 協定的 Python 參考實作與 Linux 工具（監聽、解碼、命令列、MQTT＋Home Assistant 橋接）
+
+## 目錄
+
+```
+rx-lamp-bridge/
+├── README.md
+├── docs/
+│   ├── protocol.md          BLE 協定逆向分析（封包格式、混淆、指令、驗證）
+│   ├── architecture.md      架構、資料流、數值對應
+│   ├── build-firmware.md    建置環境、編譯、燒錄、menuconfig
+│   ├── google-home.md       加入 Google Home、燈的配對、rx 指令、重設
+│   ├── python-tools.md      Python 工具與 MQTT 橋接
+│   └── troubleshooting.md   疑難排解
+├── firmware/                ESP-IDF＋esp-matter 韌體（ESP32-C5／C6）
+│   ├── main/                app_main.cpp、rx_ble.c/.h、rx_protocol.c/.h、Kconfig
+│   ├── make_project.sh      從 esp-matter 的 light 範例產生可編譯的專案
+│   ├── sdkconfig.rx.defaults
+│   └── test/                在電腦上比對 C 版和 Python 版
+├── python/                  Python 參考實作（rxlight）與 Docker 部署
+│   ├── rxlight/
+│   ├── tools/verify_against_native.py
+│   ├── Dockerfile
+│   └── docker-compose.yml
+└── .github/workflows/protocol-test.yml
+```
+
+## 快速開始
+
+需要：ESP32-C5 開發板、裝了 Docker 的 Linux 電腦、Google Home App＋Nest Audio。詳細步驟見 [docs/build-firmware.md](docs/build-firmware.md) 與 [docs/google-home.md](docs/google-home.md)。
+
+```bash
+# 主機
+docker pull espressif/esp-matter:release-v1.5_idf_v5.5.5
+mkdir -p ~/esp-work && git clone <這個 repo 的網址> ~/esp-work/rx-lamp-bridge
+docker run --rm -it -v ~/esp-work:/work -w /work --device=/dev/ttyACM0 \
+    espressif/esp-matter:release-v1.5_idf_v5.5.5
+
+# 容器裡（容器會停在 /opt/espressif/esp-matter，先切回 /work）
+cd /work
+bash rx-lamp-bridge/firmware/make_project.sh /work/rx-matter-build
+cd rx-matter-build
+idf.py set-target esp32c5
+idf.py menuconfig        # RX lamp bridge：燈的數量、配對密碼、配對按鈕 GPIO…
+idf.py build
+idf.py -p /dev/ttyACM0 erase-flash flash monitor
+```
+
+接著：
+
+1. 在 Google Home Developer Console 建一個 Matter 測試整合（VID `0xFFF1`、PID `0x8000`）。
+2. Google Home App → 新增 → Matter 裝置，掃 log 裡的 QR code 或輸入手動配對碼（`rx codes` 可再印一次）。
+3. 燈斷電再上電，幾秒內在序列埠打 `rx pair 0`。
+4. 「Hey Google，開燈」。
+
+ESP32 和 Nest Audio 要在同一個 Wi-Fi，且不能開用戶端隔離。
+
+## 驗證狀態
+
+| 項目 | 狀態 |
+|---|---|
+| Python 編碼器 vs. APK 原生碼（Unicorn 模擬） | 3001／3001 組逐位元組一致 |
+| 真實空中封包（社群公開的同系 App 錄製） | 能正確解碼 |
+| C 版 vs. Python 版（編碼＋解碼） | 5000／5000 組一致，CI 每次 push 都會跑 |
+| `rx_ble.c`、`rx_protocol.c` | ESP-IDF v5.5.5 在 ESP32-C5、C6 完整編譯通過（`-Werror`） |
+| `app_main.cpp` | 早期版本對照 esp-matter release/v1.5 標頭做過編譯器檢查；之後加入的自訂配對碼、`rx codes`、主機名稱等改動沒有在 CI 或雲端編譯驗證過 |
+| 實機 | 色溫方向、亮度範圍、配對時間窗、燈能記住幾支遙控器，都還待實機確認 |
+
+## 已知限制
+
+- 燈不回報狀態。用牆壁開關斷電，或用沒有 `rx follow` 的遙控器操作時，Google Home 上的狀態會不準。
+- 協定沒有真正的加密，滾碼只有 8 bit，藍牙範圍內的人都能重放封包（見 [docs/protocol.md](docs/protocol.md#10-安全性附註)）。
+- 使用的是 Matter 測試 VID/PID 與測試憑證，只適合自用，不能當成認證產品。
+
+## 免責聲明
+
+本專案是為了讓自己購買的設備能互通而做的研究，與 App 開發商、燈具製造商、Google 或 Connectivity Standards Alliance 沒有任何關係，也沒有得到他們的授權或背書。文中提到的名稱與商標屬於各自的擁有者。repo 裡不包含 APK 或其中的程式碼；協定說明中的兩組常數表是互通所必需的資料。使用風險自負。
+
+## 授權
+
+尚未選定授權條款。在加入 `LICENSE` 檔之前，依著作權法預設保留所有權利。

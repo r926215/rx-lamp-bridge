@@ -1,0 +1,186 @@
+# 編譯與燒錄韌體
+
+## 需要的東西
+
+| 項目 | 說明 |
+|---|---|
+| ESP32-C5 開發板 | 已用 ESP32-C5 WROOM 規劃；ESP32-C6 只要改 `set-target` |
+| 裝了 Docker 的 Linux 電腦（建議），或 Linux／macOS 原生環境 | 映像檔或工具鏈約需 10 GB。Windows 請看「Windows：WSL2」 |
+| Google Home App＋Nest Audio | 設定步驟見 [google-home.md](google-home.md) |
+
+版本需求：**ESP-IDF v5.5.5 以上**、**esp-matter release/v1.5**（ESP32-C5 從這一版開始支援）。
+
+## A. Docker（推薦，不改動系統）
+
+Espressif 的官方映像檔剛好對應這個版本，主機只需要 Docker。新版 Linux（例如 Ubuntu 26.04，內建 Python 3.14）的原生安裝會失敗，請用這個方法。
+
+```bash
+docker pull espressif/esp-matter:release-v1.5_idf_v5.5.5
+mkdir -p ~/esp-work
+git clone <這個 repo 的網址> ~/esp-work/rx-lamp-bridge   # 或把 zip 解壓縮到這裡
+```
+
+先插上開發板，用 `ls /dev/ttyACM*` 確認序列埠名稱，再開容器：
+
+```bash
+docker run --rm -it \
+    -v ~/esp-work:/work -w /work \
+    --device=/dev/ttyACM0 \
+    espressif/esp-matter:release-v1.5_idf_v5.5.5
+```
+
+容器的啟動腳本會切到 `/opt/espressif/esp-matter`，蓋掉 `-w /work`。所以**進到容器後第一件事是 `cd /work`**：
+
+```bash
+cd /work
+bash rx-lamp-bridge/firmware/make_project.sh /work/rx-matter-build
+cd /work/rx-matter-build
+idf.py set-target esp32c5
+idf.py menuconfig          # 可選，見下方「menuconfig 選項」
+idf.py build
+idf.py -p /dev/ttyACM0 erase-flash flash monitor
+```
+
+離開 monitor 按 `Ctrl+]`。
+
+如果 `idf.py` 找不到，或 `$ESP_MATTER_PATH` 是空的：
+
+```bash
+source $IDF_PATH/export.sh
+source $ESP_MATTER_PATH/export.sh
+```
+
+建置結果留在主機的 `~/esp-work/rx-matter-build`，下次開新容器可以接著用。這些檔案的擁有者是 root，要從主機刪除時加 `sudo`。
+
+## B. Linux／macOS 原生安裝
+
+只適用於系統 Python **3.12 或更舊**的電腦。
+
+```bash
+mkdir -p ~/esp && cd ~/esp
+
+# ESP-IDF
+git clone --depth 1 --branch v5.5.5 --recursive --shallow-submodules \
+    https://github.com/espressif/esp-idf.git
+cd esp-idf && ./install.sh esp32c5,esp32c6 && cd ..
+source ~/esp/esp-idf/export.sh
+
+# esp-matter（淺層 clone，省空間）
+git clone --depth 1 --branch release/v1.5 https://github.com/espressif/esp-matter.git
+cd esp-matter
+git submodule update --init --depth 1
+cd connectedhomeip/connectedhomeip
+./scripts/checkout_submodules.py --platform esp32 linux --shallow   # macOS 改成 darwin
+cd ../..
+./install.sh --no-host-tool
+cd ..
+```
+
+之後每個新終端機都要先：
+
+```bash
+source ~/esp/esp-idf/export.sh
+source ~/esp/esp-matter/export.sh
+```
+
+然後：
+
+```bash
+bash path/to/rx-lamp-bridge/firmware/make_project.sh ~/esp/rx-matter-build
+cd ~/esp/rx-matter-build
+idf.py set-target esp32c5
+idf.py menuconfig
+idf.py build
+idf.py -p /dev/ttyACM0 erase-flash flash monitor   # macOS 通常是 /dev/cu.usbmodem*
+```
+
+安裝全部在 `~/esp` 和 `~/.espressif`，想重來就刪掉這兩個資料夾。
+
+## C. Windows：WSL2
+
+esp-matter 不支援直接在 Windows 上建置。
+
+1. 系統管理員 PowerShell：`wsl --install -d Ubuntu-22.04`
+2. 在 Ubuntu 裡照 **B** 安裝，**clone 在 WSL 自己的家目錄**（`~/esp`），不要放在 `/mnt/c/...`。
+3. 燒錄擇一：
+   - **usbipd-win 把 USB 接進 WSL**（之後和 Linux 一樣用 `/dev/ttyACM0`）：
+     ```powershell
+     usbipd list                      # 找到開發板的 BUSID，例如 2-3
+     usbipd bind --busid 2-3          # 只做一次
+     usbipd attach --wsl --busid 2-3  # 每次插上板子都要做
+     ```
+   - **WSL 編譯、Windows 燒錄**：Windows 裝 `pip install esptool`，在 PowerShell：
+     ```powershell
+     cd \\wsl$\Ubuntu-22.04\home\<使用者名稱>\esp\rx-matter-build\build
+     python -m esptool --chip esp32c5 -p COM5 erase_flash
+     python -m esptool --chip esp32c5 -p COM5 -b 460800 write_flash "@flash_args"
+     ```
+     看 log 用序列埠工具（例如 PuTTY），鮑率 115200。
+
+## make_project.sh 做了什麼
+
+1. 複製 esp-matter 官方的 `examples/light`（裡面已經有 Matter 需要的分割表與設定）到你指定的資料夾。
+2. 把範例的 `main/` 換成本 repo 的 `firmware/main/`。
+3. 把 `sdkconfig.rx.defaults` 附加到每一個 `sdkconfig.defaults*` 的最後，確保晶片專屬的設定不會蓋掉它。
+
+目的地資料夾已經存在時會停下來，不會覆蓋。不指定目的地時，預設是 repo 根目錄下的 `rx-matter-build/`（已在 `.gitignore` 裡）。
+
+### 更新程式碼後
+
+`sdkconfig` 已經存在時，`sdkconfig.rx.defaults` 的新設定**不會**自動套用。最簡單的做法是刪掉整個 build 資料夾，重新跑 `make_project.sh` 和 `set-target`。只改了 `main/` 的話，也可以把新的 `firmware/main/*` 複製進 build 資料夾的 `main/` 再 `idf.py build`。
+
+## sdkconfig.rx.defaults 的重點
+
+| 設定 | 原因 |
+|---|---|
+| `CONFIG_ENABLE_WIFI_STATION=y`、`CONFIG_OPENTHREAD_ENABLED=n` | Nest Audio 不是 Thread border router，只能走 Wi-Fi |
+| `CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING=n` | 預設 Matter 配網完會關掉藍牙，但我們還要用藍牙控燈 |
+| `CONFIG_BT_NIMBLE_EXT_ADV=n` | 程式用傳統（legacy）廣播 API |
+| `CONFIG_ENABLE_CHIP_SHELL=y` | 開啟序列埠指令列（`matter …`、`rx …`） |
+| `CONFIG_CUSTOM_COMMISSIONABLE_DATA_PROVIDER=y` | 配對密碼和 discriminator 改用 menuconfig 的值 |
+| `CONFIG_DEVICE_VENDOR_ID=0xFFF1`、`CONFIG_DEVICE_PRODUCT_ID=0x8000` | 韌體內建的測試憑證（DAC）是發給這組 VID/PID 的，**不要改**，否則 Google Home 驗證裝置憑證會失敗 |
+| `CONFIG_LWIP_LOCAL_HOSTNAME="lightCtrl-bridger"` | 路由器後台顯示的 DHCP 主機名稱，只能用英數字和連字號，可自行修改 |
+
+## menuconfig 選項
+
+`idf.py menuconfig` → **RX lamp bridge**：
+
+| 選項 | 預設 | 意思 |
+|---|---|---|
+| Number of lamps | 1 | 幾盞燈；每盞在 Google Home 是一個獨立的燈 |
+| dev_id of the first lamp | 1 | ESP32 這支遙控器給燈的編號（1～15） |
+| Lamps have colour temperature | y | 關掉就只當可調光燈 |
+| Colour temperature value 0 means warm | y | 色溫方向，實測相反就關掉 |
+| Repeats / Hold ms | 5 / 120 | 每個指令重送幾次、每個封包播多久（App 是 5 / 100） |
+| Advertising interval | 20 ms | 封包在空中時的廣播間隔 |
+| Pair button GPIO | -1 | 接一顆按鈕（按下接地）就能按鍵配對第 0 盞燈；-1 表示不用。ESP32-C5 開發板（含微雪 ESP32-C5-WIFI6-KIT）的 BOOT 鍵是 GPIO 28 |
+| Setup passcode | 20202021 | 配對用的 8 位數密碼，QR code 和手動配對碼由它產生 |
+| Setup discriminator | 3840 | 0～4095，配對時用來分辨不同裝置 |
+
+Matter 不允許 00000000、11111111～99999999 這類重複數字，也不允許 12345678、87654321；選了的話韌體會改回 20202021 並印出錯誤。
+
+改了密碼或 discriminator 之後要重新 build、`erase-flash` 燒錄，已加入 Google Home 的話要先移除再用新碼加入。
+
+## 開機 log
+
+還沒加入 Google Home 時，開機會印出配對資料（數值依你的設定）：
+
+```
+I (xxxx) rx_matter: setup: passcode 20202021, discriminator 3840, VID 0xFFF1, PID 0x8000
+I (xxxx) chip[SVR]: SetupQRCode: [MT:Y.K9042C00KA0648G00]
+I (xxxx) chip[SVR]: https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT%3AY.K9042C00KA0648G00
+I (xxxx) chip[SVR]: Manual pairing code: [34970112332]
+I (xxxx) rx_matter: remote address xxxxxxxx, type 'rx info' in the console
+```
+
+上面是預設值 20202021／3840 對應的碼。之後任何時候都可以在序列埠打 `rx codes` 再印一次。
+
+## 在電腦上測協定（不需要 ESP-IDF）
+
+```bash
+gcc -O2 -o /tmp/host_test firmware/test/host_test.c firmware/main/rx_protocol.c
+python3 -I firmware/test/compare_with_python.py python /tmp/host_test
+# 5000/5000 cases match (encode + decode round trip)
+```
+
+repo 裡的 CI（`.github/workflows/protocol-test.yml`）會在每次 push 時跑同一個測試，GitHub Actions 和 Gitea Actions 都能用。

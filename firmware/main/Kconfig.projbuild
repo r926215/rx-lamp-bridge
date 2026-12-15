@@ -1,0 +1,65 @@
+menu "RX lamp bridge"
+
+config RX_NUM_LIGHTS
+    int "Number of lamps (one Matter endpoint each)"
+    range 1 8
+    default 1
+
+config RX_FIRST_DEV_ID
+    int "dev_id of the first lamp (our remote numbers lamps from here)"
+    range 1 15
+    default 1
+
+config RX_ENABLE_CCT
+    bool "Lamps have colour temperature (otherwise dimmable only)"
+    default y
+
+config RX_CCT_WARM_IS_0
+    bool "Colour temperature value 0 means warm light"
+    default y
+    help
+        Not confirmed on real hardware. If Google's "warmer" makes the lamp cooler,
+        turn this off.
+
+config RX_REPEATS
+    int "How many times each command is repeated (the app uses 5)"
+    range 1 10
+    default 5
+
+config RX_HOLD_MS
+    int "How long each packet stays on air, ms (the app uses 100)"
+    range 50 500
+    default 120
+
+config RX_ADV_INTERVAL_MS
+    int "Advertising interval while a packet is on air, ms"
+    range 20 100
+    default 20
+
+config RX_PAIR_BUTTON_GPIO
+    int "GPIO of a button that pairs lamp 0 (-1 = none)"
+    range -1 48
+    default -1
+    help
+        Pressed = pulled to GND. On many C5/C6 boards the BOOT button can be used;
+        check your board's schematic for its GPIO.
+
+config RX_SETUP_PASSCODE
+    int "Setup passcode (8 digits, used for the QR / manual pairing code)"
+    range 1 99999998
+    default 20202021
+    depends on CUSTOM_COMMISSIONABLE_DATA_PROVIDER
+    help
+        Needs Component config -> ESP Matter -> Commissionable Data Provider = Custom
+        (sdkconfig.rx.defaults sets it). Not allowed by Matter: 00000000, 11111111 ...
+        99999999, 12345678, 87654321. Change it, erase-flash and add the device again.
+
+config RX_SETUP_DISCRIMINATOR
+    int "Setup discriminator (0-4095)"
+    range 0 4095
+    default 3840
+    depends on CUSTOM_COMMISSIONABLE_DATA_PROVIDER
+    help
+        Lets the phone tell several devices apart while pairing. Any value is fine.
+
+endmenu

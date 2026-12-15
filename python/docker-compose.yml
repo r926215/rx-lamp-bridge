@@ -1,0 +1,17 @@
+services:
+  rxlight:
+    build: .
+    container_name: rxlight
+    network_mode: host          # AF_BLUETOOTH sockets need the host network namespace
+    cap_add: [NET_ADMIN, NET_RAW]
+    volumes:
+      - ./data:/data            # rxlight.json (address, lights, counter)
+    environment:
+      MQTT_HOST: 127.0.0.1      # your Mosquitto (the one Home Assistant uses)
+      MQTT_PORT: "1883"
+      # MQTT_USER: ha
+      # MQTT_PASS: change-me
+      RX_BACKEND: hci           # or btmgmt
+      RX_HCI: "0"
+      RX_CCT_WARM_IS_0: "1"
+    restart: unless-stopped

@@ -1,0 +1,33 @@
+# ESP-IDF / esp-matter build output
+build/
+rx-matter-build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+*.bin
+*.elf
+*.map
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# runtime state of the Python bridge (contains your remote address)
+python/data/
+rxlight.json
+rx.json
+
+# reverse-engineering inputs: do not commit the vendor's APK or libraries
+*.apk
+*.so
+
+# editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
