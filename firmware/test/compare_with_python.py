@@ -12,7 +12,9 @@ for _ in range(5000):
     cases.append((rng.randrange(2), bytes(rng.randrange(256) for _ in range(4)), rng.randrange(256),
                   rng.randrange(256), key, bytes(rng.randrange(256) for _ in range(3)), rng.randrange(2**32)))
 inp = ''.join(f'{m} {a.hex()} {d} {p} {k} {g.hex()} {r}\n' for m, a, d, p, k, g, r in cases)
-out = subprocess.run([sys.argv[2]], input=inp, capture_output=True, text=True, check=True).stdout.split('\n')
+out = subprocess.run([sys.argv[2]], input=inp, capture_output=True, text=True, check=True).stdout.splitlines()
+if len(out) != len(cases):
+    sys.exit(f'expected {len(cases)} lines from host_test, got {len(out)}')
 bad = 0
 for c, line in zip(cases, out):
     m, a, d, p, k, g, r = c
@@ -22,3 +24,4 @@ for c, line in zip(cases, out):
     if dec != [str(m), a.hex(), str(d), str(p), str(k), g.hex()]:
         bad += 1; print('DEC MISMATCH', c, dec)
 print(f'{len(cases) - bad}/{len(cases)} cases match (encode + decode round trip)')
+sys.exit(1 if bad else 0)
