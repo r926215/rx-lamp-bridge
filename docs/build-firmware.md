@@ -125,9 +125,70 @@ esp-matter 不支援直接在 Windows 上建置。
 
 目的地資料夾已經存在時會停下來，不會覆蓋。不指定目的地時，預設是 repo 根目錄下的 `rx-matter-build/`（已在 `.gitignore` 裡）。
 
-### 更新程式碼後
+## 更新韌體（保留配對）
 
-`sdkconfig` 已經存在時，`sdkconfig.rx.defaults` 的新設定**不會**自動套用。最簡單的做法是刪掉整個 build 資料夾，重新跑 `make_project.sh` 和 `set-target`。只改了 `main/` 的話，也可以把新的 `firmware/main/*` 複製進 build 資料夾的 `main/` 再 `idf.py build`。
+要保留的資料分別存在兩個地方：
+
+| 資料 | 存在哪裡 | 什麼動作會清掉 |
+|---|---|---|
+| Google Home 配對、Wi-Fi 帳密 | ESP32 的 NVS | `erase-flash`、`matter esp factoryreset` |
+| 遙控器位址（燈的配對）、`rx follow` 設定 | ESP32 的 NVS | `erase-flash`；`rx newaddr` 會換掉位址 |
+| 配對密碼、discriminator、燈的數量等 menuconfig 選項 | build 資料夾的 `sdkconfig` | 刪掉 build 資料夾、`idf.py set-target` |
+
+`idf.py flash` 只寫入程式，不會動到 NVS。
+
+### 只改了 `firmware/main/`
+
+沿用原本的 build 資料夾，不要重跑 `make_project.sh` 或 `set-target`：
+
+```bash
+cd /work
+cp rx-lamp-bridge/firmware/main/* rx-matter-build/main/
+cd rx-matter-build
+idf.py build
+idf.py -p /dev/ttyACM0 flash monitor
+```
+
+用 Windows 的 esptool 燒錄時，跳過 `erase_flash`，只執行 `write_flash` 那一行。
+
+燒完後在序列埠確認：`rx info` 的 `our remote address` 和更新前一樣，`rx codes` 印出的配對碼也一樣。
+
+### 改了 `sdkconfig.rx.defaults`，或要重建 build 資料夾
+
+`sdkconfig` 已經存在時，`sdkconfig.rx.defaults` 的新設定**不會**自動套用，所以要重建。先把自己的 menuconfig 選項存出來，再帶進新的資料夾：
+
+```bash
+cd /work
+grep -E '^(# )?CONFIG_RX_' rx-matter-build/sdkconfig > my-rx.defaults
+mv rx-matter-build rx-matter-build.old
+bash rx-lamp-bridge/firmware/make_project.sh /work/rx-matter-build
+cat my-rx.defaults >> rx-matter-build/sdkconfig.defaults    # 要在 set-target 之前
+cd rx-matter-build
+idf.py set-target esp32c5
+grep CONFIG_RX_ sdkconfig                                   # 確認密碼等設定正確
+idf.py build
+idf.py -p /dev/ttyACM0 flash monitor
+```
+
+`my-rx.defaults` 裡有配對密碼，不要 commit。這裡只會帶走「RX lamp bridge」選單的設定；在 menuconfig 其他地方改過的選項要自己重設。確認新版正常後，再刪掉 `rx-matter-build.old`。
+
+改了燈的數量或色溫選項時，Matter 端點會跟著變，Google Home 可能要移除裝置再重新加入；已配對的燈不受影響。
+
+### 備份 NVS（選用）
+
+想在更新前留一份配對資料：
+
+```bash
+python -m esptool --chip esp32c5 -p /dev/ttyACM0 read_flash 0x10000 0xC000 nvs-backup.bin
+```
+
+不小心清掉時，可以寫回**同一塊**板子：
+
+```bash
+python -m esptool --chip esp32c5 -p /dev/ttyACM0 write_flash 0x10000 nvs-backup.bin
+```
+
+位址是 esp-matter release/v1.5 `examples/light` 的分割表（`partitions.csv` 的 `nvs`），換版本時要先核對。備份檔裡有 Wi-Fi 密碼和 Matter 金鑰，不要上傳或分享。
 
 ## sdkconfig.rx.defaults 的重點
 

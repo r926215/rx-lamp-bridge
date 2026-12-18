@@ -86,6 +86,22 @@ idf.py -p /dev/ttyACM0 erase-flash flash monitor
 
 ESP32 和 Nest Audio 要在同一個 Wi-Fi，且不能開用戶端隔離。
 
+## 更新韌體（保留配對）
+
+`erase-flash` 只有第一次燒錄要用。之後改了程式，在容器裡沿用原本的 build 資料夾：
+
+```bash
+cd /work
+cp rx-lamp-bridge/firmware/main/* rx-matter-build/main/
+cd rx-matter-build
+idf.py build
+idf.py -p /dev/ttyACM0 flash monitor     # 不要加 erase-flash
+```
+
+這樣 Google Home 和燈都不用重新配對，配對碼也不變。**不要**執行 `erase-flash`（會清掉所有配對）或 `set-target`（會把 menuconfig 的設定還原成預設值，包括配對密碼）。
+
+改了 `sdkconfig.rx.defaults` 或需要重建 build 資料夾時，見 [docs/build-firmware.md](docs/build-firmware.md#更新韌體保留配對)。
+
 ## 驗證狀態
 
 | 項目 | 狀態 |
@@ -94,7 +110,7 @@ ESP32 和 Nest Audio 要在同一個 Wi-Fi，且不能開用戶端隔離。
 | 真實空中封包（社群公開的同系 App 錄製） | 能正確解碼 |
 | C 版 vs. Python 版（編碼＋解碼） | 5000／5000 組一致，CI 每次 push 都會跑 |
 | `rx_ble.c`、`rx_protocol.c` | ESP-IDF v5.5.5 在 ESP32-C5、C6 完整編譯通過（`-Werror`） |
-| `app_main.cpp` | 早期版本對照 esp-matter release/v1.5 標頭做過編譯器檢查；之後加入的自訂配對碼、`rx codes`、主機名稱、開關燈時的亮度處理等改動沒有在 CI 或雲端編譯驗證過 |
+| `app_main.cpp` | 已編譯並燒錄到實機，語音開關燈正常（2026-12-18）；CI 不會編譯這個檔案 |
 | 實機 | 色溫方向、亮度範圍、配對時間窗、燈能記住幾支遙控器，都還待實機確認 |
 
 ## 已知限制
