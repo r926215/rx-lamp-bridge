@@ -24,6 +24,7 @@ Nest Audio ──Matter/Wi-Fi──▶ ESP32 ──BLE 廣播──▶ 燈
 ## 功能
 
 - 開關、亮度、色溫，可以用 Google Home App 或 Nest Audio 語音控制
+- 開關燈和手機 App 一樣只送一個指令，開燈時回到關燈前的亮度
 - 一顆 ESP32 可以控制最多 8 盞燈，每盞是一個 Matter 端點
 - 監聽手機 App 的操作，讓 Google Home 上的狀態跟著更新
 - 序列埠 `rx` 指令：配對、測試、監聽、印出配對碼
@@ -93,7 +94,7 @@ ESP32 和 Nest Audio 要在同一個 Wi-Fi，且不能開用戶端隔離。
 | 真實空中封包（社群公開的同系 App 錄製） | 能正確解碼 |
 | C 版 vs. Python 版（編碼＋解碼） | 5000／5000 組一致，CI 每次 push 都會跑 |
 | `rx_ble.c`、`rx_protocol.c` | ESP-IDF v5.5.5 在 ESP32-C5、C6 完整編譯通過（`-Werror`） |
-| `app_main.cpp` | 早期版本對照 esp-matter release/v1.5 標頭做過編譯器檢查；之後加入的自訂配對碼、`rx codes`、主機名稱等改動沒有在 CI 或雲端編譯驗證過 |
+| `app_main.cpp` | 早期版本對照 esp-matter release/v1.5 標頭做過編譯器檢查；之後加入的自訂配對碼、`rx codes`、主機名稱、開關燈時的亮度處理等改動沒有在 CI 或雲端編譯驗證過 |
 | 實機 | 色溫方向、亮度範圍、配對時間窗、燈能記住幾支遙控器，都還待實機確認 |
 
 ## 已知限制

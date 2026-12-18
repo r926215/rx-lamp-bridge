@@ -48,6 +48,7 @@ using chip::DeviceLayer::PlatformMgr;
 #define N_LIGHTS CONFIG_RX_NUM_LIGHTS
 #define MIREDS_COOL 154   // 6500 K
 #define MIREDS_WARM 370   // 2700 K
+#define LEVEL_SETTLE_MS 50
 
 // One entry per lamp. dev_id is the number *our* remote uses for it; follow_* is the
 // phone app's (address, dev_id) for the same lamp, so we can mirror its commands.
@@ -58,6 +59,9 @@ typedef struct {
     uint8_t follow_addr[4];
     uint8_t follow_dev;
     bool on;   // last known state, to avoid sending brightness to a lamp that is off
+    uint8_t level;        // latest Matter CurrentLevel, 0 = not seen yet
+    uint8_t lamp_level;   // level the lamp itself was last set to, 0 = unknown
+    bool level_pending;   // level_settled() is scheduled
 } light_t;
 
 static light_t s_lights[N_LIGHTS];
@@ -261,24 +265,58 @@ static void nvs_save_addr(void)
 }
 
 // ------------------------------------------------------------ Matter -> lamp
+// On/Off commands also move CurrentLevel in the Matter SDK: off goes to level 1 just before
+// OnOff becomes false, on starts at level 1 and then jumps to the final level. Forwarding those
+// steps makes the lamp dim before it switches off (and remember level 1 for the next "on").
+// So wait a moment and only send the level that is left, if the lamp doesn't have it already.
+static void level_settled(chip::System::Layer *, void *ctx)   // runs on the Matter thread
+{
+    light_t *l = (light_t *)ctx;
+    l->level_pending = false;
+    if (!l->on || l->level == 0 || l->level == l->lamp_level) return;
+    uint8_t a[3];
+    args16(level_to_rx(l->level), a);
+    rx_ble_send(l->dev_id, RX_KEY_BRIGHTNESS, a);
+    l->lamp_level = l->level;
+}
+
+static void cancel_level(light_t *l)
+{
+    chip::DeviceLayer::SystemLayer().CancelTimer(level_settled, l);
+    l->level_pending = false;
+}
+
+// Doesn't restart a running timer, so a slow Matter transition still updates the lamp on the way.
+static void schedule_level(light_t *l)
+{
+    if (l->level_pending) return;
+    l->level_pending = chip::DeviceLayer::SystemLayer().StartTimer(
+                           chip::System::Clock::Milliseconds32(LEVEL_SETTLE_MS), level_settled, l) == CHIP_NO_ERROR;
+    if (!l->level_pending) ESP_LOGE(TAG, "could not schedule the brightness update");
+}
+
 static esp_err_t app_attribute_update_cb(callback_type_t type, uint16_t endpoint_id,
                                          uint32_t cluster_id, uint32_t attribute_id,
                                          esp_matter_attr_val_t *val, void *priv_data)
 {
-    if (type != PRE_UPDATE || s_from_remote) return ESP_OK;
+    if (type != PRE_UPDATE) return ESP_OK;
     light_t *l = light_by_endpoint(endpoint_id);
     if (!l) return ESP_OK;
+    if (cluster_id == LevelControl::Id && attribute_id == LevelControl::Attributes::CurrentLevel::Id) {
+        l->level = val->val.u8;
+        if (s_from_remote) l->lamp_level = l->level;   // the phone app already set the lamp
+    }
+    if (s_from_remote) return ESP_OK;
     uint8_t a[3] = {0, 0, 0};
 
     if (cluster_id == OnOff::Id && attribute_id == OnOff::Attributes::OnOff::Id) {
         l->on = val->val.b;
         rx_ble_send(l->dev_id, l->on ? RX_KEY_ON : RX_KEY_OFF, a);
+        cancel_level(l);
+        if (l->on) schedule_level(l);   // the level may have changed while the lamp was off
     } else if (cluster_id == LevelControl::Id &&
                attribute_id == LevelControl::Attributes::CurrentLevel::Id) {
-        if (l->on) {   // Matter may change the level of a lamp that is off; don't wake it
-            args16(level_to_rx(val->val.u8), a);
-            rx_ble_send(l->dev_id, RX_KEY_BRIGHTNESS, a);
-        }
+        if (l->on) schedule_level(l);   // Matter may change the level of a lamp that is off; don't wake it
     } else if (cluster_id == ColorControl::Id &&
                attribute_id == ColorControl::Attributes::ColorTemperatureMireds::Id) {
         if (l->on) {
@@ -423,6 +461,7 @@ static int cmd_rx(int argc, char **argv)
     } else if ((!strcmp(c, "bri") || !strcmp(c, "cct")) && argc > 3) {
         args16((uint16_t)atoi(argv[3]), a);
         rx_ble_send_raw(l->dev_id, c[0] == 'b' ? RX_KEY_BRIGHTNESS : RX_KEY_CCT, a);
+        if (c[0] == 'b') l->lamp_level = 0;   // no longer what Matter thinks it is
     } else if (!strcmp(c, "follow") && argc > 3) {
         if (!strcmp(argv[3], "clear")) {
             l->follow_set = false;
@@ -504,7 +543,7 @@ extern "C" void app_main()
         cfg.on_off.on_off = false;
         cfg.on_off_lighting.start_up_on_off = nullptr;   // keep last state after reboot
         cfg.level_control.current_level = 254;
-        cfg.level_control.on_level = 254;
+        cfg.level_control.on_level = nullptr;   // "on" restores the previous brightness
         cfg.level_control_lighting.start_up_current_level = nullptr;
         cfg.color_control.color_mode = (uint8_t)ColorControl::ColorMode::kColorTemperature;
         cfg.color_control.enhanced_color_mode = (uint8_t)ColorControl::ColorMode::kColorTemperature;
@@ -519,7 +558,7 @@ extern "C" void app_main()
         cfg.on_off.on_off = false;
         cfg.on_off_lighting.start_up_on_off = nullptr;
         cfg.level_control.current_level = 254;
-        cfg.level_control.on_level = 254;
+        cfg.level_control.on_level = nullptr;   // "on" restores the previous brightness
         cfg.level_control_lighting.start_up_current_level = nullptr;
         ep = dimmable_light::create(node, &cfg, ENDPOINT_FLAG_NONE, nullptr);
 #endif

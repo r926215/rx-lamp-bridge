@@ -55,6 +55,12 @@ Google 說「開燈」
 
 每盞燈是一個 Matter 端點（預設 `color_temperature_light`，關掉色溫時是 `dimmable_light`），dev_id 從 menuconfig 的「dev_id of the first lamp」開始遞增。
 
+## 開關燈時的亮度變化
+
+Matter SDK 收到 Off 時，會先把 CurrentLevel 降到 1 再把 OnOff 改成 false；收到 On 時，會先設成 1 再跳到目標亮度。這些中間值如果照樣送出去，燈會先變暗才關，而且會記住最暗的亮度，下次開燈就先暗再亮。
+
+所以 `app_main.cpp` 在亮度改變後等 50 ms 才處理（`level_settled()`）：燈已經關了就不送，亮度和燈上次收到的一樣也不送。`on_level` 設為 null，開燈時回到關燈前的亮度。
+
 ## 指令合併
 
 Google 調亮度時常常在短時間內連續改很多次。`rx_ble.c` 對開關、亮度、色溫各保留一個「最新值」欄位，只送最後一次，不會把空中塞滿過時的指令。配對、解除配對和序列埠測試指令（`rx_ble_send_raw()`）不合併。

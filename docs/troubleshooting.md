@@ -35,5 +35,6 @@
 | `BLE was shut down` | `CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING` 沒有關掉；刪掉 `sdkconfig` 重新 build |
 | `rx pair` 燈沒反應 | 上電後送得太晚；或燈要的是 `rx pair 0 5`；也可以先用手機 App 確認燈還能正常配對 |
 | `erase-flash` 後燈不聽 ESP32 的 | erase-flash 會清掉遙控器位址，燈要重新 `rx pair`。之後重設請用 `matter esp factoryreset` |
+| 用 Google 開燈一直停在最暗 | Matter 記住的亮度是 1（例如從舊版韌體更新、沒有 erase-flash）。說一次「亮度調到 100%」 |
 | Google 說「調暖一點」燈反而變冷 | menuconfig 關掉「Colour temperature value 0 means warm」 |
 | Python 工具 `status 0x0C (Command Disallowed)` | BlueZ 正在用 extended advertising，改用 `--backend btmgmt` 或專用的 USB 藍牙接收器 |
