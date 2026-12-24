@@ -92,19 +92,3 @@ bool rx_decode(const uint8_t T[RX_PKT_LEN], rx_cmd_t *out)
     }
     return false;
 }
-
-bool rx_extract(const uint8_t *ad, size_t len, uint8_t out[RX_PKT_LEN])
-{
-    size_t i = 0;
-    while (i + 1 < len) {
-        uint8_t l = ad[i];
-        if (l == 0 || i + 1 + l > len) break;
-        if (ad[i + 1] == 0x03 && l == 27) {
-            out[0] = 0x02; out[1] = 0x01; out[2] = 0x1A; out[3] = 0x1B; out[4] = 0x03;
-            memcpy(&out[5], &ad[i + 2], 26);
-            return (out[7] == 0x4B && out[8] == 0x4A);
-        }
-        i += (size_t)l + 1;
-    }
-    return false;
-}

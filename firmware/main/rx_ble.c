@@ -1,6 +1,5 @@
 #include "rx_ble.h"
 
-#include <stdio.h>
 #include <string.h>
 
 #include "esp_log.h"
@@ -30,13 +29,12 @@ typedef struct {
 
 static uint8_t s_addr[4];
 static uint8_t s_pid;
-static rx_heard_cb_t s_heard_cb;
 static QueueHandle_t s_raw_q;
 static SemaphoreHandle_t s_mtx;
 static TaskHandle_t s_task;
 static slot_t s_onoff[MAX_SLOTS], s_bri[MAX_SLOTS], s_cct[MAX_SLOTS];
 static uint8_t s_onoff_key[MAX_SLOTS];
-static volatile bool s_want_scan, s_sniff, s_our_adv;
+static volatile bool s_our_adv;
 
 static int slot_of(uint8_t dev) { return dev == RX_DEV_ALL ? 0 : (dev & 0x0F); }
 static uint8_t dev_of(int slot) { return slot == 0 ? RX_DEV_ALL : (uint8_t)slot; }
@@ -105,73 +103,11 @@ static bool take_slot(slot_t *tab, int i, uint8_t out[3])
     return d;
 }
 
-// ---------------------------------------------------------------- scanning
-static uint8_t s_last_seen[9];
-static int64_t s_last_seen_us;
-
-static void handle_adv(const uint8_t *data, uint8_t len)
-{
-    uint8_t pkt[RX_PKT_LEN];
-    rx_cmd_t c;
-    if (!rx_extract(data, len, pkt) || !rx_decode(pkt, &c)) return;
-    if (memcmp(c.addr, s_addr, 4) == 0) return;   // our own echo
-    // The app repeats every command ~10 times (2 variants x 5): handle it once.
-    uint8_t sig[9] = {c.addr[0], c.addr[1], c.addr[2], c.addr[3], c.dev_id, c.pid, c.key,
-                      c.args[1], c.args[2]};
-    int64_t now = esp_timer_get_time();
-    if (memcmp(sig, s_last_seen, 9) == 0 && now - s_last_seen_us < 3000000) return;
-    memcpy(s_last_seen, sig, 9);
-    s_last_seen_us = now;
-    if (s_sniff) {
-        printf("rx heard: addr=%02x%02x%02x%02x dev_id=%u key=0x%02X args=%02X %02X %02X pid=%u\n",
-               c.addr[0], c.addr[1], c.addr[2], c.addr[3], c.dev_id, c.key, c.args[0],
-               c.args[1], c.args[2], c.pid);
-    }
-    if (s_heard_cb) s_heard_cb(c.addr, c.dev_id, c.key, c.args);
-}
-
-static int disc_cb(struct ble_gap_event *ev, void *arg)
-{
-    switch (ev->type) {
-    case BLE_GAP_EVENT_DISC:
-        handle_adv(ev->disc.data, ev->disc.length_data);
-        break;
-#if CONFIG_BT_NIMBLE_EXT_ADV
-    case BLE_GAP_EVENT_EXT_DISC:
-        handle_adv(ev->ext_disc.data, ev->ext_disc.length_data);
-        break;
-#endif
-    default:
-        break;
-    }
-    return 0;
-}
-
-static void manage_scan(void)
-{
-    if (!ble_hs_synced()) return;
-    bool chip_adv = ble_gap_adv_active() && !s_our_adv;
-    bool want = (s_want_scan || s_sniff) && !chip_adv;
-    if (want && !ble_gap_disc_active()) {
-        uint8_t own_type;
-        if (ble_hs_id_infer_auto(0, &own_type) != 0) own_type = BLE_OWN_ADDR_PUBLIC;
-        struct ble_gap_disc_params dp = {0};
-        dp.passive = 1;              // listen only, never send scan requests
-        dp.filter_duplicates = 0;
-        dp.itvl = 0x60;              // 60 ms
-        dp.window = 0x30;            // 30 ms: leaves air time for Wi-Fi
-        int rc = ble_gap_disc(own_type, BLE_HS_FOREVER, &dp, disc_cb, NULL);
-        if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGW(TAG, "scan start rc=%d", rc);
-    } else if (!want && ble_gap_disc_active()) {
-        ble_gap_disc_cancel();
-    }
-}
-
 // ---------------------------------------------------------------- worker task
 static void rx_task(void *arg)
 {
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         rx_job_t job;
         while (xQueueReceive(s_raw_q, &job, 0) == pdTRUE) send_now(job.dev_id, job.key, job.args);
         for (int i = 0; i < MAX_SLOTS; i++) {
@@ -181,16 +117,14 @@ static void rx_task(void *arg)
             if (take_slot(s_bri, i, a)) send_now(dev_of(i), RX_KEY_BRIGHTNESS, a);
             if (take_slot(s_cct, i, a)) send_now(dev_of(i), RX_KEY_CCT, a);
         }
-        manage_scan();
     }
 }
 
 // ---------------------------------------------------------------- API
-void rx_ble_init(const uint8_t our_addr[4], rx_heard_cb_t heard_cb)
+void rx_ble_init(const uint8_t our_addr[4])
 {
     memcpy(s_addr, our_addr, 4);
     s_pid = (uint8_t)esp_random();   // the app restarts at 0; any start value works
-    s_heard_cb = heard_cb;
     s_mtx = xSemaphoreCreateMutex();
     s_raw_q = xQueueCreate(8, sizeof(rx_job_t));
     xTaskCreate(rx_task, "rx_ble", 4096, NULL, 5, &s_task);
@@ -227,16 +161,4 @@ void rx_ble_send_raw(uint8_t dev, uint8_t key, const uint8_t args[3])
     memcpy(j.args, args, 3);
     xQueueSend(s_raw_q, &j, pdMS_TO_TICKS(100));
     xTaskNotifyGive(s_task);
-}
-
-void rx_ble_set_scanning(bool want)
-{
-    s_want_scan = want;
-    if (s_task) xTaskNotifyGive(s_task);
-}
-
-void rx_ble_set_sniff(bool on)
-{
-    s_sniff = on;
-    if (s_task) xTaskNotifyGive(s_task);
 }

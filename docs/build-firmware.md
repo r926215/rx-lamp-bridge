@@ -133,7 +133,7 @@ esp-matter 不支援直接在 Windows 上建置。
 | 資料 | 存在哪裡 | 什麼動作會清掉 |
 |---|---|---|
 | Google Home 配對、Wi-Fi 帳密 | ESP32 的 NVS | `erase-flash`、`matter esp factoryreset` |
-| 遙控器位址（燈的配對）、`rx follow` 設定 | ESP32 的 NVS | `erase-flash`；`rx newaddr` 會換掉位址 |
+| 遙控器位址（燈的配對） | ESP32 的 NVS | `erase-flash`；`rx newaddr` 會換掉位址 |
 | 配對密碼、discriminator、燈的數量等 menuconfig 選項 | build 資料夾的 `sdkconfig` | 刪掉 build 資料夾、`idf.py set-target` |
 
 `idf.py flash` 只寫入程式，不會動到 NVS。

@@ -2,7 +2,6 @@
 // C port of DELI_Pack_Encode() from libmsglibrary.so, see docs/protocol.md.
 #pragma once
 #include <stdbool.h>
-#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -37,12 +36,8 @@ void rx_encode(uint8_t mode, const uint8_t addr[4], uint8_t dev_id, uint8_t pid,
                uint8_t out[RX_PKT_LEN]);
 
 // Decode a 31-byte packet (Flags byte ignored). Returns false if it isn't one of ours
-// or the CRC/consistency checks fail.
+// or the CRC/consistency checks fail. Only firmware/test uses this, to check rx_encode().
 bool rx_decode(const uint8_t in[RX_PKT_LEN], rx_cmd_t *out);
-
-// Search raw advertising data (AD structures) for the 26-byte UUID list and
-// rebuild a 31-byte packet for rx_decode(). Returns true if found.
-bool rx_extract(const uint8_t *ad, size_t len, uint8_t out[RX_PKT_LEN]);
 
 #ifdef __cplusplus
 }

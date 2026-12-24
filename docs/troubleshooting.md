@@ -41,7 +41,7 @@
 | LED 一直閃紅光 | 沒連上 Wi-Fi 或還沒加入 Google Home；連上後會亮綠光 5 秒 |
 | LED 紅綠顛倒 | menuconfig 切換「WS2812 LED takes red first…」 |
 | 揮手沒反應 | LED 有沒有閃白光（或 log 有沒有 `wave: toggling light 0`）：沒有就用杜邦線把 GPIO 2 碰一下 GND，有反應代表是感測器的接線或距離；有閃但燈不動，代表燈還沒配對，或 Google Home 的配網視窗還開著 |
-| 揮手第一次沒反應、第二次才有 | 燈的實際狀態和記錄的不同，例如剛被牆壁開關斷電過 |
+| 揮手第一次沒反應、第二次才有 | 燈的實際狀態和記錄的不同，例如剛用手機 App 操作過，或被牆壁開關斷電過 |
 | 用 Google 開燈一直停在最暗 | Matter 記住的亮度是 1（例如從舊版韌體更新、沒有 erase-flash）。說一次「亮度調到 100%」 |
 | Google 說「調暖一點」燈反而變冷 | menuconfig 關掉「Colour temperature value 0 means warm」 |
 | Python 工具 `status 0x0C (Command Disallowed)` | BlueZ 正在用 extended advertising，改用 `--backend btmgmt` 或專用的 USB 藍牙接收器 |

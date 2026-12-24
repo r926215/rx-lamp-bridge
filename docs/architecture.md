@@ -7,7 +7,6 @@ flowchart LR
     NA["Nest Audio<br/>(Matter 控制器)"] -- "Matter over Wi-Fi" --> ESP["ESP32 橋接器<br/>firmware/"]
     ESP -- "BLE 廣播<br/>(rx 協定)" --> LAMP["BLE 燈"]
     APP["手機 App<br/>rx_lightcontrol"] -- "BLE 廣播" --> LAMP
-    APP -. "ESP32 被動監聽<br/>同步狀態" .-> ESP
 ```
 
 ESP32 一台身兼兩職：
@@ -15,7 +14,7 @@ ESP32 一台身兼兩職：
 1. **對 Google 來說，它是一盞 Matter 燈**（Wi-Fi）。Nest Audio 是 Matter 控制器，說「開燈」時它會改這盞燈的 OnOff 屬性。
 2. **對真正的燈來說，它是一支新的遙控器**。屬性一改，ESP32 就用 BLE 送出和手機 App 同格式的廣播封包（見 [protocol.md](protocol.md)）。
 
-燈不會回報狀態，所以 ESP32 也會被動掃描。聽到手機 App 開關燈時，它把同一個變化寫回 Matter，Google Home 上的狀態就跟著變。用牆壁開關直接斷電的情況偵測不到。
+燈不會回報狀態，ESP32 也只發送、不監聽。用手機 App 操作，或用牆壁開關斷電時，Google Home 上的狀態不會跟著變。早期版本會持續掃描手機 App 的廣播來同步狀態，因為耗電又發熱，已經移除。
 
 Nest Audio 不是 Thread border router，所以只能走 **Matter over Wi-Fi**。
 
@@ -39,14 +38,6 @@ Google 說「開燈」
   → toggle_lamp0()
   → do_toggle() 在 Matter 執行緒把 OnOff 反過來
   → 之後和 Google 說「開燈」一樣，Google Home 的狀態也跟著變
-
-手機 App 按「關」
-  → 燈收到（同時 ESP32 也收到）
-  → handle_adv() → rx_extract() → rx_decode()
-  → on_heard()：位址和 dev_id 符合 `rx follow` 設定的才處理
-  → PlatformMgr().ScheduleWork() 回到 Matter 執行緒
-  → attribute::update()（s_from_remote = true，避免又送回燈）
-  → Google Home 顯示關
 ```
 
 ## 數值對應
@@ -77,12 +68,12 @@ Matter 配網期間藍牙被 Matter 佔用，這時的指令會被略過並印�
 
 | 檔案 | 內容 |
 |---|---|
-| `firmware/main/rx_protocol.c/.h` | 協定本體：`rx_encode()`（`DELI_Pack_Encode()` 的 C 版）、`rx_decode()`、`rx_extract()` |
-| `firmware/main/rx_ble.c/.h` | NimBLE 廣播發送、被動掃描、去重與指令合併 |
+| `firmware/main/rx_protocol.c/.h` | 協定本體：`rx_encode()`（`DELI_Pack_Encode()` 的 C 版）、`rx_decode()`（只有電腦上的測試在用） |
+| `firmware/main/rx_ble.c/.h` | NimBLE 廣播發送與指令合併 |
 | `firmware/main/rx_wave.c/.h` | 揮手／遮擋的判斷，不依賴 ESP-IDF |
 | `firmware/main/rx_button.c/.h` | 短按／長按的判斷，不依賴 ESP-IDF |
 | `firmware/main/rx_led.c/.h` | WS2812 LED 狀態燈（RMT）：連線狀態是背景，操作時短暫插播 |
-| `firmware/main/app_main.cpp` | Matter 端點、屬性回呼、狀態同步、`rx` 序列埠指令、自訂配對碼、按鈕與揮手感測器 |
+| `firmware/main/app_main.cpp` | Matter 端點、屬性回呼、`rx` 序列埠指令、自訂配對碼、按鈕與揮手感測器 |
 | `firmware/main/Kconfig.projbuild` | menuconfig 的「RX lamp bridge」選單 |
 | `firmware/sdkconfig.rx.defaults` | 附加到 esp-matter 範例設定的選項 |
 | `firmware/sdkconfig.rx.defaults.esp32c6` | 只用在 ESP32-C6 的選項 |

@@ -2,7 +2,7 @@
 // on the other side, a BLE remote for lamps driven by the rx_lightcontrol app.
 //
 //   Nest Audio --Matter/Wi-Fi--> ESP32 --BLE advertising--> lamp
-//   phone app  --BLE advertising--> lamp, and the ESP32 listens to keep Google in sync
+//   phone app  --BLE advertising--> lamp (the ESP32 doesn't notice, so Google isn't updated)
 //
 // Based on esp-matter examples/light (release/v1.6.1).
 
@@ -56,14 +56,10 @@ using chip::DeviceLayer::PlatformMgr;
 #define MIREDS_WARM 370   // 2700 K
 #define LEVEL_SETTLE_MS 50
 
-// One entry per lamp. dev_id is the number *our* remote uses for it; follow_* is the
-// phone app's (address, dev_id) for the same lamp, so we can mirror its commands.
+// One entry per lamp. dev_id is the number *our* remote uses for it.
 typedef struct {
     uint16_t endpoint_id;
     uint8_t dev_id;
-    bool follow_set;
-    uint8_t follow_addr[4];
-    uint8_t follow_dev;
     bool on;   // last known state, to avoid sending brightness to a lamp that is off
     uint8_t level;        // latest Matter CurrentLevel, 0 = not seen yet
     uint8_t lamp_level;   // level the lamp itself was last set to, 0 = unknown
@@ -73,7 +69,6 @@ typedef struct {
 static light_t s_lights[N_LIGHTS];
 static uint8_t s_addr[4];
 static bool s_commissioned;  // added to Google Home (or another Matter controller)
-static bool s_from_remote;   // true while we mirror a heard command into Matter
 
 // ------------------------------------------------------------ setup code (passcode / discriminator)
 // Matter's test defaults are passcode 20202021 and discriminator 3840. With
@@ -187,11 +182,6 @@ static uint16_t level_to_rx(uint8_t level)   // Matter 1..254 -> app 1..1000
     int v = (level * 1000 + 127) / 254;
     return v < 1 ? 1 : (v > 1000 ? 1000 : v);
 }
-static uint8_t rx_to_level(uint16_t v)
-{
-    int l = (v * 254 + 500) / 1000;
-    return l < 1 ? 1 : (l > 254 ? 254 : l);
-}
 static uint16_t mireds_to_rx(uint16_t m)      // linear in kelvin, 2700..6500 K
 {
     if (m < MIREDS_COOL) m = MIREDS_COOL;
@@ -204,14 +194,6 @@ static uint16_t mireds_to_rx(uint16_t m)      // linear in kelvin, 2700..6500 K
 #else
     return 1000 - v;
 #endif
-}
-static uint16_t rx_to_mireds(uint16_t v)
-{
-#if !CONFIG_RX_CCT_WARM_IS_0
-    v = 1000 - v;
-#endif
-    int k = 2700 + v * (6500 - 2700) / 1000;
-    return 1000000 / k;
 }
 static void args16(uint16_t v, uint8_t a[3]) { a[0] = 0; a[1] = v >> 8; a[2] = v & 0xFF; }
 
@@ -234,35 +216,6 @@ static void nvs_load(void)
         nvs_commit(h);
         ESP_LOGI(TAG, "generated new remote address");
     }
-    for (int i = 0; i < N_LIGHTS; i++) {
-        char key[8];
-        snprintf(key, sizeof(key), "f%d", i);
-        uint8_t b[5];
-        len = 5;
-        if (nvs_get_blob(h, key, b, &len) == ESP_OK && len == 5) {
-            s_lights[i].follow_set = true;
-            memcpy(s_lights[i].follow_addr, b, 4);
-            s_lights[i].follow_dev = b[4];
-        }
-    }
-    nvs_close(h);
-}
-
-static void nvs_save_follow(int i)
-{
-    nvs_handle_t h;
-    char key[8];
-    snprintf(key, sizeof(key), "f%d", i);
-    if (nvs_open("rxlight", NVS_READWRITE, &h) != ESP_OK) return;
-    if (s_lights[i].follow_set) {
-        uint8_t b[5];
-        memcpy(b, s_lights[i].follow_addr, 4);
-        b[4] = s_lights[i].follow_dev;
-        nvs_set_blob(h, key, b, 5);
-    } else {
-        nvs_erase_key(h, key);
-    }
-    nvs_commit(h);
     nvs_close(h);
 }
 
@@ -313,11 +266,8 @@ static esp_err_t app_attribute_update_cb(callback_type_t type, uint16_t endpoint
     if (type != PRE_UPDATE) return ESP_OK;
     light_t *l = light_by_endpoint(endpoint_id);
     if (!l) return ESP_OK;
-    if (cluster_id == LevelControl::Id && attribute_id == LevelControl::Attributes::CurrentLevel::Id) {
+    if (cluster_id == LevelControl::Id && attribute_id == LevelControl::Attributes::CurrentLevel::Id)
         l->level = val->val.u8;
-        if (s_from_remote) l->lamp_level = l->level;   // the phone app already set the lamp
-    }
-    if (s_from_remote) return ESP_OK;
     uint8_t a[3] = {0, 0, 0};
 
     if (cluster_id == OnOff::Id && attribute_id == OnOff::Attributes::OnOff::Id) {
@@ -346,67 +296,6 @@ static esp_err_t app_identification_cb(identification::callback_type_t type, uin
     return ESP_OK;
 }
 
-// ------------------------------------------------------------ phone app -> Matter
-typedef struct {
-    uint16_t ep;
-    uint32_t cluster, attr;
-    esp_matter_attr_val_t val;
-} pending_update_t;
-
-static void do_update(intptr_t arg)   // runs on the Matter thread
-{
-    pending_update_t *u = (pending_update_t *)arg;
-    s_from_remote = true;             // don't echo it back over BLE
-    attribute::update(u->ep, u->cluster, u->attr, &u->val);
-    s_from_remote = false;
-    delete u;
-}
-
-static void schedule_update(uint16_t ep, uint32_t cluster, uint32_t attr, esp_matter_attr_val_t v)
-{
-    pending_update_t *u = new pending_update_t{ep, cluster, attr, v};
-    CHIP_ERROR err = PlatformMgr().ScheduleWork(do_update, (intptr_t)u);
-    if (err != CHIP_NO_ERROR) {
-        ESP_LOGE(TAG, "could not schedule the update: %" CHIP_ERROR_FORMAT, err.Format());
-        delete u;
-    }
-}
-
-static void on_heard(const uint8_t addr[4], uint8_t dev_id, uint8_t key, const uint8_t args[3])
-{
-    uint16_t v = (args[1] << 8) | args[2];
-    bool switched = false;
-    for (int i = 0; i < N_LIGHTS; i++) {
-        light_t *l = &s_lights[i];
-        if (!l->follow_set || memcmp(addr, l->follow_addr, 4) != 0) continue;
-        if (dev_id != l->follow_dev && dev_id != RX_DEV_ALL) continue;
-        switch (key) {
-        case RX_KEY_ON:
-        case RX_KEY_OFF:
-            l->on = key == RX_KEY_ON;
-            switched = true;
-            schedule_update(l->endpoint_id, OnOff::Id, OnOff::Attributes::OnOff::Id,
-                            esp_matter_bool(l->on));
-            break;
-        case RX_KEY_BRIGHTNESS:
-            schedule_update(l->endpoint_id, LevelControl::Id,
-                            LevelControl::Attributes::CurrentLevel::Id,
-                            esp_matter_nullable_uint8(rx_to_level(v)));
-            break;
-#if CONFIG_RX_ENABLE_CCT
-        case RX_KEY_CCT:
-            schedule_update(l->endpoint_id, ColorControl::Id,
-                            ColorControl::Attributes::ColorTemperatureMireds::Id,
-                            esp_matter_uint16(rx_to_mireds(v)));
-            break;
-#endif
-        default:
-            break;
-        }
-    }
-    if (switched) rx_led_signal(RX_LED_COMMAND);   // once, even for "all lamps"
-}
-
 // ------------------------------------------------------------ Matter events
 static void update_led_status(void)   // on the Matter thread, or with the stack locked
 {
@@ -417,10 +306,9 @@ static void app_event_cb(const chip::DeviceLayer::ChipDeviceEvent *event, intptr
 {
     switch (event->Type) {
     case chip::DeviceLayer::DeviceEventType::kCommissioningComplete:
-        ESP_LOGI(TAG, "commissioning complete, starting BLE listening");
+        ESP_LOGI(TAG, "commissioning complete");
         s_commissioned = true;
         update_led_status();
-        rx_ble_set_scanning(true);
         break;
     case chip::DeviceLayer::DeviceEventType::kFabricRemoved:
         if (chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) s_commissioned = false;
@@ -449,24 +337,15 @@ static int cmd_rx(int argc, char **argv)
         printf("our remote address: %02x%02x%02x%02x\n", s_addr[0], s_addr[1], s_addr[2], s_addr[3]);
         for (int i = 0; i < N_LIGHTS; i++) {
             light_t *l = &s_lights[i];
-            printf("light %d: endpoint %u, dev_id %u, follow %s", i, l->endpoint_id, l->dev_id,
-                   l->follow_set ? "" : "(none)\n");
-            if (l->follow_set)
-                printf("%02x%02x%02x%02x dev_id %u\n", l->follow_addr[0], l->follow_addr[1],
-                       l->follow_addr[2], l->follow_addr[3], l->follow_dev);
+            printf("light %d: endpoint %u, dev_id %u\n", i, l->endpoint_id, l->dev_id);
         }
         printf("commands: info | pair <i> [type] | unpair <i> | on|off <i> | bri <i> <0-1000>\n"
-               "          cct <i> <0-1000> | sniff on|off | follow <i> <addr8hex> <dev_id>\n"
-               "          follow <i> clear | newaddr | codes\n");
+               "          cct <i> <0-1000> | newaddr | codes\n");
         return 0;
     }
     const char *c = argv[1];
     if (!strcmp(c, "codes")) {
         print_setup_codes();
-        return 0;
-    }
-    if (!strcmp(c, "sniff")) {
-        rx_ble_set_sniff(argc > 2 && !strcmp(argv[2], "on"));
         return 0;
     }
     if (!strcmp(c, "newaddr")) {
@@ -499,21 +378,6 @@ static int cmd_rx(int argc, char **argv)
         rx_led_signal(RX_LED_COMMAND);
         rx_ble_send_raw(l->dev_id, c[0] == 'b' ? RX_KEY_BRIGHTNESS : RX_KEY_CCT, a);
         if (c[0] == 'b') l->lamp_level = 0;   // no longer what Matter thinks it is
-    } else if (!strcmp(c, "follow") && argc > 3) {
-        if (!strcmp(argv[3], "clear")) {
-            l->follow_set = false;
-        } else if (strlen(argv[3]) == 8 && argc > 4) {
-            for (int k = 0; k < 4; k++) {
-                char h[3] = {argv[3][2 * k], argv[3][2 * k + 1], 0};
-                l->follow_addr[k] = (uint8_t)strtoul(h, nullptr, 16);
-            }
-            l->follow_dev = (uint8_t)atoi(argv[4]);
-            l->follow_set = true;
-        } else {
-            printf("usage: rx follow <i> <addr8hex> <dev_id>\n");
-            return 1;
-        }
-        nvs_save_follow(i);
     } else {
         printf("unknown command, try: rx info\n");
         return 1;
@@ -525,7 +389,7 @@ static int cmd_rx(int argc, char **argv)
 {
     esp_console_cmd_t cmd = {};
     cmd.command = "rx";
-    cmd.help = "BLE lamp bridge: rx info | codes | pair | on | off | bri | cct | sniff | follow";
+    cmd.help = "BLE lamp bridge: rx info | codes | pair | on | off | bri | cct | newaddr";
     cmd.func = &cmd_rx;
     ESP_ERROR_CHECK(esp_console_cmd_register(&cmd));
 }
@@ -701,15 +565,14 @@ extern "C" void app_main()
         abort();
     }
 
-    rx_ble_init(s_addr, on_heard);
+    rx_ble_init(s_addr);
 
     PlatformMgr().LockChipStack();
     bool commissioned = chip::Server::GetInstance().GetFabricTable().FabricCount() > 0;
     if (commissioned) s_commissioned = true;
     update_led_status();
     PlatformMgr().UnlockChipStack();
-    if (commissioned) rx_ble_set_scanning(true);
-    else print_setup_codes();   // only useful before it is added to Google Home; 'rx codes' any time
+    if (!commissioned) print_setup_codes();   // only useful before it is added to Google Home; 'rx codes' any time
 
 #if CONFIG_ENABLE_CHIP_SHELL
     esp_matter::console::diagnostics_register_commands();

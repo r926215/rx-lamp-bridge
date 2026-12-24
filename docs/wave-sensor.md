@@ -34,7 +34,7 @@ ESP32-C6-Zero（-M 是已焊好排針的版本）放在牆壁開關的位置，�
 | 紅光持續閃（每 1.5 秒一下） | 沒連上 Wi-Fi，或還沒加入 Google Home |
 | 綠光亮 5 秒後熄滅 | 已加入 Google Home，而且 Wi-Fi 連上了 |
 | 不亮 | 連線正常 |
-| 白光閃一下 | 開關燈：揮手、短按 BOOT、Google 語音／Google Home App、手機 App（要先設定 `rx follow`）；或打了 `rx on`／`off`／`bri`／`cct`／`unpair` |
+| 白光閃一下 | 開關燈：揮手、短按 BOOT、Google 語音／Google Home App；或打了 `rx on`／`off`／`bri`／`cct`／`unpair` |
 | 藍光閃三下 | 送出燈的配對指令（長按 BOOT 或 `rx pair`） |
 
 白光和藍光會插播，結束後回到原本的紅光或綠光。閃紅光時還是可以試著揮手或按 BOOT：只是 Wi-Fi 斷線的話燈照樣會動；如果正在等待加入 Google Home，藍牙被占用，指令會被略過。
@@ -85,4 +85,3 @@ idf.py -p /dev/ttyACM0 erase-flash flash monitor
 2. 在 Google Home App 移除 C5 那盞燈，再把 C6 加入（見 [google-home.md](google-home.md)）。C6 只支援 2.4 GHz Wi-Fi。
 3. 用牆壁開關把燈斷電，按住 C6 的 BOOT 鍵，看到藍光開始閃之後把燈上電，等燈閃一下再放開。也可以在燈上電後幾秒內打 `rx pair 0`。C6 有自己的遙控器位址，所以一定要重新配對。
 4. 測試 `rx off 0`、`rx on 0`，再測短按 BOOT 和揮手。手機 App 不用重新配對，可以和 C6 同時使用。
-5. 有設定過 `rx follow` 的話要重新設定，它存在 C5 的 NVS 裡。

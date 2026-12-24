@@ -7,13 +7,12 @@ flowchart LR
     NA["Nest Audio<br/>(Matter 控制器)"] -- "Matter over Wi-Fi" --> ESP["ESP32-C6 橋接器"]
     ESP -- "BLE 廣播" --> LAMP["BLE 燈"]
     APP["手機 App"] -- "BLE 廣播" --> LAMP
-    APP -. "被動監聽，同步狀態" .-> ESP
 ```
 
 ```
 「Hey Google，開客廳燈」
 Nest Audio ──Matter/Wi-Fi──▶ ESP32 ──BLE 廣播──▶ 燈
-手機 App ─────────BLE 廣播────────────────▶ 燈（ESP32 也在旁邊聽，更新 Google Home 的狀態）
+手機 App ─────────BLE 廣播────────────────▶ 燈
 ```
 
 這款燈由 Android App `rx_lightcontrol`（`com.deep.smartmeicontrol`）控制。App 不走 Wi-Fi 或雲端，而是發一段混淆過的 BLE 廣播。本專案把這套協定逆向出來，再讓一顆 ESP32 同時扮演：
@@ -26,8 +25,7 @@ Nest Audio ──Matter/Wi-Fi──▶ ESP32 ──BLE 廣播──▶ 燈
 - 開關、亮度、色溫，可以用 Google Home App 或 Nest Audio 語音控制
 - 開關燈和手機 App 一樣只送一個指令，開燈時回到關燈前的亮度
 - 一顆 ESP32 可以控制最多 8 盞燈，每盞是一個 Matter 端點
-- 監聽手機 App 的操作，讓 Google Home 上的狀態跟著更新
-- 序列埠 `rx` 指令：配對、測試、監聽、印出配對碼
+- 序列埠 `rx` 指令：配對、測試、印出配對碼
 - 揮手或遮擋感測器開關燈，取代牆壁開關（選配，見 [docs/wave-sensor.md](docs/wave-sensor.md)）
 - 可在 menuconfig 自訂 Matter 配對密碼、選配一顆實體按鈕（短按開關燈、長按配對）和 LED 狀態燈
 - 協定的 Python 參考實作與 Linux 工具（監聽、解碼、命令列、MQTT＋Home Assistant 橋接）
@@ -124,7 +122,7 @@ idf.py -p /dev/ttyACM0 flash monitor     # 不要加 erase-flash
 
 ## 已知限制
 
-- 燈不回報狀態。用牆壁開關斷電，或用沒有 `rx follow` 的遙控器操作時，Google Home 上的狀態會不準。
+- 燈不回報狀態。ESP32 也不監聽其他遙控器（省電、比較不熱），所以用牆壁開關斷電，或用手機 App 操作後，Google Home 上的狀態會不準。
 - 協定沒有真正的加密，滾碼只有 8 bit，藍牙範圍內的人都能重放封包（見 [docs/protocol.md](docs/protocol.md#10-安全性附註)）。
 - 使用的是 Matter 測試 VID/PID 與測試憑證，只適合自用，不能當成認證產品。
 

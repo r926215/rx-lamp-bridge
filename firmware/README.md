@@ -16,8 +16,8 @@ bash make_project.sh /path/to/rx-matter-build
 
 | 檔案 | 內容 |
 |---|---|
-| `main/app_main.cpp` | Matter 端點、屬性回呼、狀態同步、`rx` 序列埠指令、自訂配對碼 |
-| `main/rx_ble.c/.h` | NimBLE 廣播發送與被動掃描 |
+| `main/app_main.cpp` | Matter 端點、屬性回呼、`rx` 序列埠指令、自訂配對碼 |
+| `main/rx_ble.c/.h` | NimBLE 廣播發送 |
 | `main/rx_protocol.c/.h` | 協定編碼／解碼（見 [../docs/protocol.md](../docs/protocol.md)） |
 | `main/rx_wave.c/.h` | 揮手感測器的判斷（見 [../docs/wave-sensor.md](../docs/wave-sensor.md)） |
 | `main/rx_button.c/.h` | 按鈕短按／長按的判斷 |

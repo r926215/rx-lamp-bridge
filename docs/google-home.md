@@ -23,7 +23,7 @@
 3. 或者輸入手動配對碼：**這個選項藏在掃 QR code 的相機畫面裡**，畫面下方有「不使用 QR 圖碼進行設定」，點它就能輸入 11 位數的碼（預設 `34970112332`，或 `rx codes` 印出的值）。
 4. 選房間、取名字，例如「客廳燈」。
 
-成功後 log 會出現 `commissioning complete, starting BLE listening`。
+成功後 log 會出現 `commissioning complete`。
 
 找不到 Matter 選項或加入被擋：確認 Developer Console 的整合已建立、帳號相同；Android 手機請先到 Play 商店更新 Google Play 服務和 Google Home（Matter 配對由 Google Play 服務負責）。
 
@@ -47,37 +47,20 @@ ESP32 有自己的隨機遙控器位址，手機 App 不受影響。
 
 到這一步，「Hey Google，開客廳燈」「把客廳燈調到 30%」「客廳燈調暖一點」就會變成 Matter 屬性改變 → BLE 廣播 → 燈。
 
-## 6. 讓 Google Home 跟著手機 App 的操作更新（可選）
-
-1. 打 `rx sniff on`，然後用手機 App 開關那盞燈，會印出：
-   ```
-   rx heard: addr=a1b2c3d4 dev_id=1 key=0xB3 ...
-   ```
-   （位址是範例。）這是**手機 App** 的位址和它給這盞燈的編號，不一定等於 ESP32 用的 dev_id。
-2. 告訴 ESP32 這盞燈要跟著誰：
-   ```
-   rx follow 0 a1b2c3d4 1
-   rx sniff off
-   ```
-   設定存在 NVS，重開機也在。之後用 App 開關燈，Google Home 上的狀態也會跟著變。
-
-## 7. `rx` 指令一覽
+## 6. `rx` 指令一覽
 
 | 指令 | 作用 |
 |---|---|
-| `rx info` | 顯示 ESP32 的遙控器位址、每盞燈的端點、dev_id、follow 設定 |
+| `rx info` | 顯示 ESP32 的遙控器位址、每盞燈的端點和 dev_id |
 | `rx codes` | 再印一次配對密碼、QR code、手動配對碼 |
 | `rx pair <i> [type]` | 送配對指令給第 i 盞燈（type 5 = 天境燈） |
 | `rx unpair <i>` | 送解除配對指令 |
 | `rx on <i>`／`rx off <i>` | 開／關 |
 | `rx bri <i> <0-1000>` | 亮度 |
 | `rx cct <i> <0-1000>` | 色溫 |
-| `rx sniff on`／`off` | 印出聽到的所有封包 |
-| `rx follow <i> <addr8hex> <dev_id>` | 讓第 i 盞燈跟著某支遙控器的操作 |
-| `rx follow <i> clear` | 取消 |
 | `rx newaddr` | 換一個新的遙控器位址（所有燈要重新配對） |
 
-## 8. 重設
+## 7. 重設
 
 | 做法 | 清掉什麼 | 燈要不要重新配對 |
 |---|---|---|
