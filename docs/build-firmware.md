@@ -5,17 +5,17 @@
 | 項目 | 說明 |
 |---|---|
 | ESP32-C6 或 ESP32-C5 開發板 | 以下指令以微雪 ESP32-C6-Zero 為例；用 C5 時把 `esp32c6` 改成 `esp32c5`。從 C5 換到 C6 見 [wave-sensor.md](wave-sensor.md#從-esp32-c5-換過來) |
-| 裝了 Docker 的 Linux 電腦（建議），或 Linux／macOS 原生環境 | 映像檔或工具鏈約需 10 GB。Windows 請看「Windows：WSL2」 |
+| 裝了 Docker 的 Linux 電腦（建議），或 Linux／macOS 原生環境 | 映像檔下載約 6 GB，解壓後更大，建議預留 30 GB。Windows 請看「Windows：WSL2」 |
 | Google Home App＋Nest Audio | 設定步驟見 [google-home.md](google-home.md) |
 
-版本需求：**ESP-IDF v5.5.5 以上**、**esp-matter release/v1.5**（ESP32-C5 從這一版開始支援）。
+版本：**ESP-IDF v6.0.2**、**esp-matter release/v1.6.1**。這是 Espressif 建議的組合，兩者要一起換，不要只升級其中一個。從 v5.5.5 升級見[下方說明](#從-esp-idf-v555esp-matter-v15-升級)。
 
 ## A. Docker（推薦，不改動系統）
 
 Espressif 的官方映像檔剛好對應這個版本，主機只需要 Docker。新版 Linux（例如 Ubuntu 26.04，內建 Python 3.14）的原生安裝會失敗，請用這個方法。
 
 ```bash
-docker pull espressif/esp-matter:release-v1.5_idf_v5.5.5
+docker pull espressif/esp-matter:release-v1.6.1_idf_v6.0.2
 mkdir -p ~/esp-work
 git clone <這個 repo 的網址> ~/esp-work/rx-lamp-bridge   # 或把 zip 解壓縮到這裡
 ```
@@ -26,7 +26,7 @@ git clone <這個 repo 的網址> ~/esp-work/rx-lamp-bridge   # 或把 zip 解�
 docker run --rm -it \
     -v ~/esp-work:/work -w /work \
     --device=/dev/ttyACM0 \
-    espressif/esp-matter:release-v1.5_idf_v5.5.5
+    espressif/esp-matter:release-v1.6.1_idf_v6.0.2
 ```
 
 容器的啟動腳本會切到 `/opt/espressif/esp-matter`，蓋掉 `-w /work`。所以**進到容器後第一件事是 `cd /work`**：
@@ -60,13 +60,13 @@ source $ESP_MATTER_PATH/export.sh
 mkdir -p ~/esp && cd ~/esp
 
 # ESP-IDF
-git clone --depth 1 --branch v5.5.5 --recursive --shallow-submodules \
+git clone --depth 1 --branch v6.0.2 --recursive --shallow-submodules \
     https://github.com/espressif/esp-idf.git
 cd esp-idf && ./install.sh esp32c5,esp32c6 && cd ..
 source ~/esp/esp-idf/export.sh
 
 # esp-matter（淺層 clone，省空間）
-git clone --depth 1 --branch release/v1.5 https://github.com/espressif/esp-matter.git
+git clone --depth 1 --branch release/v1.6.1 https://github.com/espressif/esp-matter.git
 cd esp-matter
 git submodule update --init --depth 1
 cd connectedhomeip/connectedhomeip
@@ -175,6 +175,15 @@ idf.py -p /dev/ttyACM0 flash monitor
 
 改了燈的數量或色溫選項時，Matter 端點會跟著變，Google Home 可能要移除裝置再重新加入；已配對的燈不受影響。
 
+### 從 ESP-IDF v5.5.5／esp-matter v1.5 升級
+
+1. 先照下方「備份 NVS」留一份配對資料。
+2. 改用新的映像檔 `espressif/esp-matter:release-v1.6.1_idf_v6.0.2` 開容器。
+3. 照上一節「重建 build 資料夾」的步驟做。v5.5.5 的 build 資料夾不能沿用。
+4. 燒錄時用 `flash`，**不要加 `erase-flash`**。
+
+兩版的 NVS 分割區位置相同，配網和燈的配對應該會保留，但這條升級路徑還沒在實機上試過。
+
 ### 備份 NVS（選用）
 
 想在更新前留一份配對資料：
@@ -189,7 +198,7 @@ python -m esptool --chip esp32c6 -p /dev/ttyACM0 read_flash 0x10000 0xC000 nvs-b
 python -m esptool --chip esp32c6 -p /dev/ttyACM0 write_flash 0x10000 nvs-backup.bin
 ```
 
-位址是 esp-matter release/v1.5 `examples/light` 的分割表（`partitions.csv` 的 `nvs`），換版本時要先核對。備份檔裡有 Wi-Fi 密碼和 Matter 金鑰，不要上傳或分享。
+位址是 esp-matter release/v1.6.1（和 v1.5 相同）`examples/light` 的分割表（`partitions.csv` 的 `nvs`），換版本時要先核對。備份檔裡有 Wi-Fi 密碼和 Matter 金鑰，不要上傳或分享。
 
 ## sdkconfig.rx.defaults 的重點
 

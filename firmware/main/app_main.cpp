@@ -4,7 +4,7 @@
 //   Nest Audio --Matter/Wi-Fi--> ESP32 --BLE advertising--> lamp
 //   phone app  --BLE advertising--> lamp, and the ESP32 listens to keep Google in sync
 //
-// Based on esp-matter examples/light (release-v1.5).
+// Based on esp-matter examples/light (release/v1.6.1).
 
 #include <esp_console.h>
 #include <esp_err.h>

@@ -3,7 +3,7 @@
 ESP-IDF＋esp-matter 韌體：ESP32 同時是 Matter（Wi-Fi）燈和 BLE 遙控器。
 
 - 目標晶片：ESP32-C6、ESP32-C5
-- 版本：ESP-IDF v5.5.5、esp-matter release/v1.5
+- 版本：ESP-IDF v6.0.2、esp-matter release/v1.6.1
 - 建置：[../docs/build-firmware.md](../docs/build-firmware.md)
 - 加入 Google Home 與燈的配對：[../docs/google-home.md](../docs/google-home.md)
 - 程式架構：[../docs/architecture.md](../docs/architecture.md)

@@ -8,7 +8,8 @@
 | 容器裡找不到 `/dev/ttyACM0` | `docker run` 時板子還沒插上，或序列埠名稱不同；插好後重開容器 |
 | `./install.sh` 編譯 pandas 失敗、`Python.h: No such file or directory` | 系統 Python 太新（3.13／3.14），改用 Docker |
 | `gn command was not found` | esp-matter 的 `install.sh` 沒跑完，或這個終端機沒有 `source …/esp-matter/export.sh` |
-| 編譯錯誤在 `color_temperature` 那幾行 | 不是 esp-matter release/v1.5，欄位名稱不同。切回 v1.5，或先在 menuconfig 關掉色溫 |
+| 編譯錯誤在 `color_temperature` 那幾行 | esp-matter 的版本不同，欄位名稱可能不一樣。改用 release/v1.6.1，或先在 menuconfig 關掉色溫 |
+| `ignoring returned value of type 'CHIP_ERROR'` | build 資料夾裡的 `main/` 是舊版程式。`git pull` 後重新複製 `firmware/main/*`，見 [build-firmware.md](build-firmware.md#只改了-firmwaremain) |
 | menuconfig 的 RX lamp bridge 沒有 Setup passcode | build 資料夾裡的 `main/Kconfig.projbuild` 是舊版，或 `CONFIG_CUSTOM_COMMISSIONABLE_DATA_PROVIDER` 沒開。最簡單是刪掉 build 資料夾重新產生；或到 **Component config → ESP Matter → Commissionable Data Provider options** 選 **Commissionable Data - Custom** |
 | 主機刪不掉 build 資料夾 | 檔案是容器用 root 建的，用 `sudo rm -rf` |
 | `Permission denied: '/dev/ttyACM0'`（原生安裝） | `sudo usermod -aG dialout $USER`，登出再登入 |

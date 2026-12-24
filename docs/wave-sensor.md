@@ -66,7 +66,8 @@ C5 的 build 資料夾不能直接給 C6 用，要重建。以下在容器裡執
 
 ```bash
 cd /work
-grep -E '^(# )?CONFIG_RX_' rx-matter-build/sdkconfig > my-rx.defaults   # 帶走配對密碼、燈數等設定
+# 帶走配對密碼、燈數等設定；腳位相關的不帶，免得蓋掉 C6 的預設值
+grep -E '^(# )?CONFIG_RX_' rx-matter-build/sdkconfig | grep -vE '_LED_|_BUTTON_|_WAVE_' > my-rx.defaults
 bash rx-lamp-bridge/firmware/make_project.sh /work/rx-matter-c6
 cat my-rx.defaults >> rx-matter-c6/sdkconfig.defaults
 cd rx-matter-c6

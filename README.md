@@ -60,14 +60,16 @@ rx-lamp-bridge/
 
 ## 快速開始
 
+版本：**ESP-IDF v6.0.2**、**esp-matter release/v1.6.1**。
+
 需要：ESP32-C6 開發板（微雪 ESP32-C6-Zero；ESP32-C5 也可以，指令裡的 `esp32c6` 改成 `esp32c5`）、裝了 Docker 的 Linux 電腦、Google Home App＋Nest Audio。詳細步驟見 [docs/build-firmware.md](docs/build-firmware.md) 與 [docs/google-home.md](docs/google-home.md)。
 
 ```bash
 # 主機
-docker pull espressif/esp-matter:release-v1.5_idf_v5.5.5
+docker pull espressif/esp-matter:release-v1.6.1_idf_v6.0.2
 mkdir -p ~/esp-work && git clone <這個 repo 的網址> ~/esp-work/rx-lamp-bridge
 docker run --rm -it -v ~/esp-work:/work -w /work --device=/dev/ttyACM0 \
-    espressif/esp-matter:release-v1.5_idf_v5.5.5
+    espressif/esp-matter:release-v1.6.1_idf_v6.0.2
 
 # 容器裡（容器會停在 /opt/espressif/esp-matter，先切回 /work）
 cd /work
@@ -111,9 +113,10 @@ idf.py -p /dev/ttyACM0 flash monitor     # 不要加 erase-flash
 | Python 編碼器 vs. APK 原生碼（Unicorn 模擬） | 3001／3001 組逐位元組一致 |
 | 真實空中封包（社群公開的同系 App 錄製） | 能正確解碼 |
 | C 版 vs. Python 版（編碼＋解碼） | 5000／5000 組一致，CI 每次 push 都會跑 |
-| `rx_ble.c`、`rx_protocol.c` | ESP-IDF v5.5.5 在 ESP32-C5、C6 完整編譯通過（`-Werror`） |
-| `app_main.cpp` | 已編譯並燒錄到實機，語音開關燈正常（ESP32-C5，2026-12-18）；CI 不會編譯這個檔案 |
-| 揮手感測器、按鈕、LED、ESP32-C6 整機 | 判斷邏輯有電腦測試（CI 會跑）；韌體**還沒編譯過、也沒上實機** |
+| ESP32-C6，ESP-IDF v6.0.2＋esp-matter v1.6.1 | 編譯、燒錄成功，實機可以控制燈（2026-12-25） |
+| ESP32-C5，ESP-IDF v5.5.5＋esp-matter v1.5 | 舊版韌體在實機上語音開關燈正常（2026-12-18）；目前的版本還沒在 C5 上測過 |
+| 揮手感測器、按鈕、LED | 揮手和按鈕的判斷邏輯有電腦測試（CI 會跑）；實機上還沒逐項確認 |
+| CI | 只測協定、揮手和按鈕的邏輯，不會編譯韌體 |
 | 實機 | 色溫方向、亮度範圍、配對時間窗、燈能記住幾支遙控器，都還待實機確認 |
 
 ## 已知限制
