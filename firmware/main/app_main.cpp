@@ -12,6 +12,7 @@
 #include <esp_random.h>
 #include <nvs.h>
 #include <nvs_flash.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -164,9 +165,13 @@ static void print_setup_codes(void)
     uint32_t pc = 0;
     uint16_t disc = 0;
     PlatformMgr().LockChipStack();
-    chip::DeviceLayer::GetCommissionableDataProvider()->GetSetupPasscode(pc);
-    chip::DeviceLayer::GetCommissionableDataProvider()->GetSetupDiscriminator(disc);
+    CHIP_ERROR err = chip::DeviceLayer::GetCommissionableDataProvider()->GetSetupPasscode(pc);
+    if (err == CHIP_NO_ERROR) err = chip::DeviceLayer::GetCommissionableDataProvider()->GetSetupDiscriminator(disc);
     PlatformMgr().UnlockChipStack();
+    if (err != CHIP_NO_ERROR) {
+        ESP_LOGE(TAG, "could not read the setup code: %" CHIP_ERROR_FORMAT, err.Format());
+        return;
+    }
     ESP_LOGI(TAG, "setup: passcode %08lu, discriminator %u, VID 0x%04X, PID 0x%04X", (unsigned long)pc, disc,
              CONFIG_DEVICE_VENDOR_ID, CONFIG_DEVICE_PRODUCT_ID);
     PlatformMgr().LockChipStack();
@@ -358,7 +363,11 @@ static void do_update(intptr_t arg)   // runs on the Matter thread
 static void schedule_update(uint16_t ep, uint32_t cluster, uint32_t attr, esp_matter_attr_val_t v)
 {
     pending_update_t *u = new pending_update_t{ep, cluster, attr, v};
-    PlatformMgr().ScheduleWork(do_update, (intptr_t)u);
+    CHIP_ERROR err = PlatformMgr().ScheduleWork(do_update, (intptr_t)u);
+    if (err != CHIP_NO_ERROR) {
+        ESP_LOGE(TAG, "could not schedule the update: %" CHIP_ERROR_FORMAT, err.Format());
+        delete u;
+    }
 }
 
 static void on_heard(const uint8_t addr[4], uint8_t dev_id, uint8_t key, const uint8_t args[3])
@@ -539,7 +548,8 @@ static void do_toggle(intptr_t arg)   // runs on the Matter thread
 [[maybe_unused]] static void toggle_lamp0(const char *source)
 {
     ESP_LOGI(TAG, "%s: toggling light 0", source);
-    PlatformMgr().ScheduleWork(do_toggle, (intptr_t)&s_lights[0]);
+    CHIP_ERROR err = PlatformMgr().ScheduleWork(do_toggle, (intptr_t)&s_lights[0]);
+    if (err != CHIP_NO_ERROR) ESP_LOGE(TAG, "could not schedule the toggle: %" CHIP_ERROR_FORMAT, err.Format());
 }
 
 #define INPUT_POLL_MS 10
