@@ -19,3 +19,11 @@ jobs:
         run: gcc -O2 -Wall -Wextra -Werror -o /tmp/host_test firmware/test/host_test.c firmware/main/rx_protocol.c
       - name: Compare C and Python
         run: python3 -I firmware/test/compare_with_python.py python /tmp/host_test
+      - name: Wave sensor logic
+        run: |
+          gcc -O2 -Wall -Wextra -Werror -o /tmp/wave_test firmware/test/wave_test.c firmware/main/rx_wave.c
+          /tmp/wave_test
+      - name: Button logic
+        run: |
+          gcc -O2 -Wall -Wextra -Werror -o /tmp/button_test firmware/test/button_test.c firmware/main/rx_button.c
+          /tmp/button_test

@@ -16,5 +16,9 @@ cp -r "$HERE/main" "$DEST/main"
 for f in "$DEST"/sdkconfig.defaults "$DEST"/sdkconfig.defaults.*; do
   [ -f "$f" ] && cat "$HERE/sdkconfig.rx.defaults" >> "$f"
 done
+# chip-specific settings (e.g. sdkconfig.rx.defaults.esp32c6) go last, so they win
+for f in "$HERE"/sdkconfig.rx.defaults.*; do
+  [ -f "$f" ] && cat "$f" >> "$DEST/sdkconfig.defaults.${f##*.}"
+done
 echo "Project ready in $DEST"
-echo "Next: cd $DEST && idf.py set-target esp32c5 && idf.py erase-flash flash monitor"
+echo "Next: cd $DEST && idf.py set-target esp32c6 && idf.py erase-flash flash monitor   (ESP32-C5: esp32c5)"

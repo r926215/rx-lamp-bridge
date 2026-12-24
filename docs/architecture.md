@@ -34,6 +34,12 @@ Google 說「開燈」
   → NimBLE legacy advertising，照 App 的節奏重送 5 次
   → 燈
 
+揮手或短按按鈕（選配）
+  → wave_task()／button_task() 每 10 ms 取樣 → rx_wave_step()／rx_button_step() 判斷
+  → toggle_lamp0()
+  → do_toggle() 在 Matter 執行緒把 OnOff 反過來
+  → 之後和 Google 說「開燈」一樣，Google Home 的狀態也跟著變
+
 手機 App 按「關」
   → 燈收到（同時 ESP32 也收到）
   → handle_adv() → rx_extract() → rx_decode()
@@ -73,9 +79,13 @@ Matter 配網期間藍牙被 Matter 佔用，這時的指令會被略過並印�
 |---|---|
 | `firmware/main/rx_protocol.c/.h` | 協定本體：`rx_encode()`（`DELI_Pack_Encode()` 的 C 版）、`rx_decode()`、`rx_extract()` |
 | `firmware/main/rx_ble.c/.h` | NimBLE 廣播發送、被動掃描、去重與指令合併 |
-| `firmware/main/app_main.cpp` | Matter 端點、屬性回呼、狀態同步、`rx` 序列埠指令、自訂配對碼、配對按鈕 |
+| `firmware/main/rx_wave.c/.h` | 揮手／遮擋的判斷，不依賴 ESP-IDF |
+| `firmware/main/rx_button.c/.h` | 短按／長按的判斷，不依賴 ESP-IDF |
+| `firmware/main/rx_led.c/.h` | WS2812 LED 狀態燈（RMT）：連線狀態是背景，操作時短暫插播 |
+| `firmware/main/app_main.cpp` | Matter 端點、屬性回呼、狀態同步、`rx` 序列埠指令、自訂配對碼、按鈕與揮手感測器 |
 | `firmware/main/Kconfig.projbuild` | menuconfig 的「RX lamp bridge」選單 |
 | `firmware/sdkconfig.rx.defaults` | 附加到 esp-matter 範例設定的選項 |
+| `firmware/sdkconfig.rx.defaults.esp32c6` | 只用在 ESP32-C6 的選項 |
 | `firmware/make_project.sh` | 從 esp-matter 的 `examples/light` 產生可編譯的專案 |
 | `firmware/test/` | 在電腦上比對 C 版和 Python 版 |
 | `python/rxlight/` | Python 參考實作與 Linux 主機用的工具（見 [python-tools.md](python-tools.md)） |

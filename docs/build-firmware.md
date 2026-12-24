@@ -4,7 +4,7 @@
 
 | 項目 | 說明 |
 |---|---|
-| ESP32-C5 開發板 | 已用 ESP32-C5 WROOM 規劃；ESP32-C6 只要改 `set-target` |
+| ESP32-C6 或 ESP32-C5 開發板 | 以下指令以微雪 ESP32-C6-Zero 為例；用 C5 時把 `esp32c6` 改成 `esp32c5`。從 C5 換到 C6 見 [wave-sensor.md](wave-sensor.md#從-esp32-c5-換過來) |
 | 裝了 Docker 的 Linux 電腦（建議），或 Linux／macOS 原生環境 | 映像檔或工具鏈約需 10 GB。Windows 請看「Windows：WSL2」 |
 | Google Home App＋Nest Audio | 設定步驟見 [google-home.md](google-home.md) |
 
@@ -35,7 +35,7 @@ docker run --rm -it \
 cd /work
 bash rx-lamp-bridge/firmware/make_project.sh /work/rx-matter-build
 cd /work/rx-matter-build
-idf.py set-target esp32c5
+idf.py set-target esp32c6
 idf.py menuconfig          # 可選，見下方「menuconfig 選項」
 idf.py build
 idf.py -p /dev/ttyACM0 erase-flash flash monitor
@@ -88,7 +88,7 @@ source ~/esp/esp-matter/export.sh
 ```bash
 bash path/to/rx-lamp-bridge/firmware/make_project.sh ~/esp/rx-matter-build
 cd ~/esp/rx-matter-build
-idf.py set-target esp32c5
+idf.py set-target esp32c6
 idf.py menuconfig
 idf.py build
 idf.py -p /dev/ttyACM0 erase-flash flash monitor   # macOS 通常是 /dev/cu.usbmodem*
@@ -112,8 +112,8 @@ esp-matter 不支援直接在 Windows 上建置。
    - **WSL 編譯、Windows 燒錄**：Windows 裝 `pip install esptool`，在 PowerShell：
      ```powershell
      cd \\wsl$\Ubuntu-22.04\home\<使用者名稱>\esp\rx-matter-build\build
-     python -m esptool --chip esp32c5 -p COM5 erase_flash
-     python -m esptool --chip esp32c5 -p COM5 -b 460800 write_flash "@flash_args"
+     python -m esptool --chip esp32c6 -p COM5 erase_flash
+     python -m esptool --chip esp32c6 -p COM5 -b 460800 write_flash "@flash_args"
      ```
      看 log 用序列埠工具（例如 PuTTY），鮑率 115200。
 
@@ -122,6 +122,7 @@ esp-matter 不支援直接在 Windows 上建置。
 1. 複製 esp-matter 官方的 `examples/light`（裡面已經有 Matter 需要的分割表與設定）到你指定的資料夾。
 2. 把範例的 `main/` 換成本 repo 的 `firmware/main/`。
 3. 把 `sdkconfig.rx.defaults` 附加到每一個 `sdkconfig.defaults*` 的最後，確保晶片專屬的設定不會蓋掉它。
+4. 把 `sdkconfig.rx.defaults.<晶片>` 附加到對應的 `sdkconfig.defaults.<晶片>`。目前只有 ESP32-C6：序列埠指令改走內建 USB、BOOT 鍵（GPIO 9）短按開關燈／長按配對、揮手感測器用 GPIO 2。
 
 目的地資料夾已經存在時會停下來，不會覆蓋。不指定目的地時，預設是 repo 根目錄下的 `rx-matter-build/`（已在 `.gitignore` 裡）。
 
@@ -164,7 +165,7 @@ mv rx-matter-build rx-matter-build.old
 bash rx-lamp-bridge/firmware/make_project.sh /work/rx-matter-build
 cat my-rx.defaults >> rx-matter-build/sdkconfig.defaults    # 要在 set-target 之前
 cd rx-matter-build
-idf.py set-target esp32c5
+idf.py set-target esp32c6
 grep CONFIG_RX_ sdkconfig                                   # 確認密碼等設定正確
 idf.py build
 idf.py -p /dev/ttyACM0 flash monitor
@@ -179,13 +180,13 @@ idf.py -p /dev/ttyACM0 flash monitor
 想在更新前留一份配對資料：
 
 ```bash
-python -m esptool --chip esp32c5 -p /dev/ttyACM0 read_flash 0x10000 0xC000 nvs-backup.bin
+python -m esptool --chip esp32c6 -p /dev/ttyACM0 read_flash 0x10000 0xC000 nvs-backup.bin
 ```
 
 不小心清掉時，可以寫回**同一塊**板子：
 
 ```bash
-python -m esptool --chip esp32c5 -p /dev/ttyACM0 write_flash 0x10000 nvs-backup.bin
+python -m esptool --chip esp32c6 -p /dev/ttyACM0 write_flash 0x10000 nvs-backup.bin
 ```
 
 位址是 esp-matter release/v1.5 `examples/light` 的分割表（`partitions.csv` 的 `nvs`），換版本時要先核對。備份檔裡有 Wi-Fi 密碼和 Matter 金鑰，不要上傳或分享。
@@ -214,7 +215,12 @@ python -m esptool --chip esp32c5 -p /dev/ttyACM0 write_flash 0x10000 nvs-backup.
 | Colour temperature value 0 means warm | y | 色溫方向，實測相反就關掉 |
 | Repeats / Hold ms | 5 / 120 | 每個指令重送幾次、每個封包播多久（App 是 5 / 100） |
 | Advertising interval | 20 ms | 封包在空中時的廣播間隔 |
-| Pair button GPIO | -1 | 接一顆按鈕（按下接地）就能按鍵配對第 0 盞燈；-1 表示不用。ESP32-C5 開發板（含微雪 ESP32-C5-WIFI6-KIT）的 BOOT 鍵是 GPIO 28 |
+| Button GPIO | -1（C6 是 9） | 接一顆按鈕（按下接地）：短按開關第 0 盞燈，按住 3 秒配對；-1 表示不用。ESP32-C5 開發板（含微雪 ESP32-C5-WIFI6-KIT）的 BOOT 鍵是 GPIO 28；ESP32-C6-Zero 是 GPIO 9，已自動設好 |
+| WS2812 LED GPIO | -1（C6 是 8） | 狀態燈，燈號見 [wave-sensor.md](wave-sensor.md#led-燈號) |
+| WS2812 LED takes red first… | n（C6 是 y） | LED 色序，紅綠顛倒時改這項 |
+| Keep the green LED on… | n | 連線後綠燈恆亮；預設亮 5 秒就熄 |
+| Wave / cover sensor GPIO | -1（C6 是 2） | 揮手感測器的輸出腳，切換第 0 盞燈，見 [wave-sensor.md](wave-sensor.md) |
+| Wave sensor output is low… | y | 感測器擋住時輸出低電位 |
 | Setup passcode | 20202021 | 配對用的 8 位數密碼，QR code 和手動配對碼由它產生 |
 | Setup discriminator | 3840 | 0～4095，配對時用來分辨不同裝置 |
 

@@ -35,7 +35,10 @@
 #endif
 
 #include "rx_ble.h"
+#include "rx_button.h"
+#include "rx_led.h"
 #include "rx_protocol.h"
+#include "rx_wave.h"
 
 static const char *TAG = "rx_matter";
 
@@ -66,6 +69,7 @@ typedef struct {
 
 static light_t s_lights[N_LIGHTS];
 static uint8_t s_addr[4];
+static bool s_commissioned;  // added to Google Home (or another Matter controller)
 static bool s_from_remote;   // true while we mirror a heard command into Matter
 
 // ------------------------------------------------------------ setup code (passcode / discriminator)
@@ -311,6 +315,7 @@ static esp_err_t app_attribute_update_cb(callback_type_t type, uint16_t endpoint
 
     if (cluster_id == OnOff::Id && attribute_id == OnOff::Attributes::OnOff::Id) {
         l->on = val->val.b;
+        rx_led_signal(RX_LED_COMMAND);   // Google, wave and button all come through here
         rx_ble_send(l->dev_id, l->on ? RX_KEY_ON : RX_KEY_OFF, a);
         cancel_level(l);
         if (l->on) schedule_level(l);   // the level may have changed while the lamp was off
@@ -359,6 +364,7 @@ static void schedule_update(uint16_t ep, uint32_t cluster, uint32_t attr, esp_ma
 static void on_heard(const uint8_t addr[4], uint8_t dev_id, uint8_t key, const uint8_t args[3])
 {
     uint16_t v = (args[1] << 8) | args[2];
+    bool switched = false;
     for (int i = 0; i < N_LIGHTS; i++) {
         light_t *l = &s_lights[i];
         if (!l->follow_set || memcmp(addr, l->follow_addr, 4) != 0) continue;
@@ -367,6 +373,7 @@ static void on_heard(const uint8_t addr[4], uint8_t dev_id, uint8_t key, const u
         case RX_KEY_ON:
         case RX_KEY_OFF:
             l->on = key == RX_KEY_ON;
+            switched = true;
             schedule_update(l->endpoint_id, OnOff::Id, OnOff::Attributes::OnOff::Id,
                             esp_matter_bool(l->on));
             break;
@@ -386,15 +393,30 @@ static void on_heard(const uint8_t addr[4], uint8_t dev_id, uint8_t key, const u
             break;
         }
     }
+    if (switched) rx_led_signal(RX_LED_COMMAND);   // once, even for "all lamps"
 }
 
 // ------------------------------------------------------------ Matter events
+static void update_led_status(void)   // on the Matter thread, or with the stack locked
+{
+    rx_led_set_online(s_commissioned && chip::DeviceLayer::ConnectivityMgr().IsWiFiStationConnected());
+}
+
 static void app_event_cb(const chip::DeviceLayer::ChipDeviceEvent *event, intptr_t arg)
 {
     switch (event->Type) {
     case chip::DeviceLayer::DeviceEventType::kCommissioningComplete:
         ESP_LOGI(TAG, "commissioning complete, starting BLE listening");
+        s_commissioned = true;
+        update_led_status();
         rx_ble_set_scanning(true);
+        break;
+    case chip::DeviceLayer::DeviceEventType::kFabricRemoved:
+        if (chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) s_commissioned = false;
+        update_led_status();
+        break;
+    case chip::DeviceLayer::DeviceEventType::kWiFiConnectivityChange:
+        update_led_status();
         break;
     case chip::DeviceLayer::DeviceEventType::kBLEDeinitialized:
         ESP_LOGE(TAG, "BLE was shut down: set CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING=n");
@@ -453,13 +475,17 @@ static int cmd_rx(int argc, char **argv)
     if (!strcmp(c, "pair")) {
         int type = argc > 3 ? atoi(argv[3]) : 0;
         a[0] = 0xAA; a[1] = type == 5 ? 0xEE : 0x66; a[2] = 0x55;
+        rx_led_signal(RX_LED_PAIR);
         rx_ble_send_raw(l->dev_id, RX_KEY_PAIR, a);
     } else if (!strcmp(c, "unpair")) {
+        rx_led_signal(RX_LED_COMMAND);
         rx_ble_send_raw(l->dev_id, RX_KEY_UNPAIR, a);
     } else if (!strcmp(c, "on") || !strcmp(c, "off")) {
+        rx_led_signal(RX_LED_COMMAND);
         rx_ble_send_raw(l->dev_id, c[1] == 'n' ? RX_KEY_ON : RX_KEY_OFF, a);
     } else if ((!strcmp(c, "bri") || !strcmp(c, "cct")) && argc > 3) {
         args16((uint16_t)atoi(argv[3]), a);
+        rx_led_signal(RX_LED_COMMAND);
         rx_ble_send_raw(l->dev_id, c[0] == 'b' ? RX_KEY_BRIGHTNESS : RX_KEY_CCT, a);
         if (c[0] == 'b') l->lamp_level = 0;   // no longer what Matter thinks it is
     } else if (!strcmp(c, "follow") && argc > 3) {
@@ -493,7 +519,32 @@ static int cmd_rx(int argc, char **argv)
     ESP_ERROR_CHECK(esp_console_cmd_register(&cmd));
 }
 
-// ------------------------------------------------------------ optional pair button
+// ------------------------------------------------------------ switching lamp 0 locally
+// Changes the Matter attribute; app_attribute_update_cb() then sends it to the lamp, so
+// Google Home stays in sync. Also works without Wi-Fi.
+static void do_toggle(intptr_t arg)   // runs on the Matter thread
+{
+    light_t *l = (light_t *)arg;
+    esp_matter_attr_val_t v = esp_matter_invalid(nullptr);
+    if (attribute::get_val(l->endpoint_id, OnOff::Id, OnOff::Attributes::OnOff::Id, &v) != ESP_OK) {
+        ESP_LOGE(TAG, "toggle: could not read the on/off state");
+        return;
+    }
+    v.val.b = !v.val.b;
+    ESP_LOGI(TAG, "toggle: light %d %s", (int)(l - s_lights), v.val.b ? "on" : "off");
+    attribute::update(l->endpoint_id, OnOff::Id, OnOff::Attributes::OnOff::Id, &v);
+}
+
+// from any task; source is only for the log
+[[maybe_unused]] static void toggle_lamp0(const char *source)
+{
+    ESP_LOGI(TAG, "%s: toggling light 0", source);
+    PlatformMgr().ScheduleWork(do_toggle, (intptr_t)&s_lights[0]);
+}
+
+#define INPUT_POLL_MS 10
+
+// ------------------------------------------------------------ optional button: short = on/off, long = pair
 #if CONFIG_RX_PAIR_BUTTON_GPIO >= 0
 static void button_task(void *arg)
 {
@@ -503,17 +554,50 @@ static void button_task(void *arg)
     io.mode = GPIO_MODE_INPUT;
     io.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&io);
+    rx_button_t b = {};
     for (;;) {
-        if (gpio_get_level(pin) == 0) {
-            vTaskDelay(pdMS_TO_TICKS(50));
-            if (gpio_get_level(pin) == 0) {
-                uint8_t a[3] = {0xAA, 0x66, 0x55};
-                ESP_LOGI(TAG, "button: pairing light 0");
-                rx_ble_send_raw(s_lights[0].dev_id, RX_KEY_PAIR, a);
-                while (gpio_get_level(pin) == 0) vTaskDelay(pdMS_TO_TICKS(20));
-            }
+        switch (rx_button_step(&b, gpio_get_level(pin) == 0, INPUT_POLL_MS)) {
+        case RX_BUTTON_SHORT:
+            toggle_lamp0("button");
+            break;
+        case RX_BUTTON_LONG: {   // repeats while held, so the lamp can be powered on meanwhile
+            uint8_t a[3] = {0xAA, 0x66, 0x55};
+            ESP_LOGI(TAG, "button: pairing light 0");
+            rx_led_signal(RX_LED_PAIR);
+            rx_ble_send_raw(s_lights[0].dev_id, RX_KEY_PAIR, a);
+            break;
         }
-        vTaskDelay(pdMS_TO_TICKS(20));
+        default:
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(INPUT_POLL_MS));
+    }
+}
+#endif
+
+// ------------------------------------------------------------ optional wave / cover sensor
+#if CONFIG_RX_WAVE_GPIO >= 0
+#if CONFIG_RX_WAVE_ACTIVE_LOW
+#define WAVE_COVERED_LEVEL 0
+#else
+#define WAVE_COVERED_LEVEL 1
+#endif
+
+static void wave_task(void *arg)
+{
+    const gpio_num_t pin = (gpio_num_t)CONFIG_RX_WAVE_GPIO;
+    gpio_config_t io = {};
+    io.pin_bit_mask = 1ULL << pin;
+    io.mode = GPIO_MODE_INPUT;
+    // pull to the idle level, so an unconnected pin never triggers
+    if (WAVE_COVERED_LEVEL == 0) io.pull_up_en = GPIO_PULLUP_ENABLE;
+    else io.pull_down_en = GPIO_PULLDOWN_ENABLE;
+    gpio_config(&io);
+    rx_wave_t w = {};
+    for (;;) {
+        if (rx_wave_step(&w, gpio_get_level(pin) == WAVE_COVERED_LEVEL, INPUT_POLL_MS))
+            toggle_lamp0("wave");
+        vTaskDelay(pdMS_TO_TICKS(INPUT_POLL_MS));
     }
 }
 #endif
@@ -585,6 +669,8 @@ extern "C" void app_main()
 
     PlatformMgr().LockChipStack();
     bool commissioned = chip::Server::GetInstance().GetFabricTable().FabricCount() > 0;
+    if (commissioned) s_commissioned = true;
+    update_led_status();
     PlatformMgr().UnlockChipStack();
     if (commissioned) rx_ble_set_scanning(true);
     else print_setup_codes();   // only useful before it is added to Google Home; 'rx codes' any time
@@ -600,8 +686,12 @@ extern "C" void app_main()
     ESP_LOGW(TAG, "CONFIG_ENABLE_CHIP_SHELL is off: no console, 'rx' commands unavailable");
 #endif
 
+    rx_led_init();
 #if CONFIG_RX_PAIR_BUTTON_GPIO >= 0
     xTaskCreate(button_task, "rx_btn", 3072, nullptr, 4, nullptr);
+#endif
+#if CONFIG_RX_WAVE_GPIO >= 0
+    xTaskCreate(wave_task, "rx_wave", 3072, nullptr, 4, nullptr);
 #endif
     ESP_LOGI(TAG, "remote address %02x%02x%02x%02x, type 'rx info' in the console", s_addr[0],
              s_addr[1], s_addr[2], s_addr[3]);

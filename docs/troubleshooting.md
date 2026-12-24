@@ -13,6 +13,7 @@
 | 主機刪不掉 build 資料夾 | 檔案是容器用 root 建的，用 `sudo rm -rf` |
 | `Permission denied: '/dev/ttyACM0'`（原生安裝） | `sudo usermod -aG dialout $USER`，登出再登入 |
 | WSL 裡看不到開發板 | 每次插上板子都要重新 `usbipd attach --wsl --busid …` |
+| 看得到 log，但打字沒反應（ESP32-C6-Zero） | `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` 沒開，通常是沿用舊的 build 資料夾；照 [wave-sensor.md](wave-sensor.md#從-esp32-c5-換過來) 重建 |
 
 ## Matter／Google Home
 
@@ -35,6 +36,10 @@
 | `BLE was shut down` | `CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING` 沒有關掉；刪掉 `sdkconfig` 重新 build |
 | `rx pair` 燈沒反應 | 上電後送得太晚；或燈要的是 `rx pair 0 5`；也可以先用手機 App 確認燈還能正常配對 |
 | `erase-flash` 後燈不聽 ESP32 的 | erase-flash 會清掉遙控器位址，燈要重新 `rx pair`。之後重設請用 `matter esp factoryreset` |
+| LED 一直閃紅光 | 沒連上 Wi-Fi 或還沒加入 Google Home；連上後會亮綠光 5 秒 |
+| LED 紅綠顛倒 | menuconfig 切換「WS2812 LED takes red first…」 |
+| 揮手沒反應 | LED 有沒有閃白光（或 log 有沒有 `wave: toggling light 0`）：沒有就用杜邦線把 GPIO 2 碰一下 GND，有反應代表是感測器的接線或距離；有閃但燈不動，代表燈還沒配對，或 Google Home 的配網視窗還開著 |
+| 揮手第一次沒反應、第二次才有 | 燈的實際狀態和記錄的不同，例如剛被牆壁開關斷電過 |
 | 用 Google 開燈一直停在最暗 | Matter 記住的亮度是 1（例如從舊版韌體更新、沒有 erase-flash）。說一次「亮度調到 100%」 |
 | Google 說「調暖一點」燈反而變冷 | menuconfig 關掉「Colour temperature value 0 means warm」 |
 | Python 工具 `status 0x0C (Command Disallowed)` | BlueZ 正在用 extended advertising，改用 `--backend btmgmt` 或專用的 USB 藍牙接收器 |

@@ -37,12 +37,51 @@ config RX_ADV_INTERVAL_MS
     default 20
 
 config RX_PAIR_BUTTON_GPIO
-    int "GPIO of a button that pairs lamp 0 (-1 = none)"
+    int "GPIO of a button: short press toggles lamp 0, 3 s pairs it (-1 = none)"
     range -1 48
     default -1
     help
         Pressed = pulled to GND. On many C5/C6 boards the BOOT button can be used;
         check your board's schematic for its GPIO.
+
+config RX_LED_GPIO
+    int "GPIO of a WS2812 LED for feedback (-1 = none)"
+    range -1 48
+    default 8 if IDF_TARGET_ESP32C6
+    default -1
+    help
+        Blinking red: no Wi-Fi or not in Google Home yet. Green: connected.
+        White flash: lamp switched, or console command. Blue flashes: pairing the lamp.
+        GPIO 8 on the Waveshare ESP32-C6-Zero.
+
+config RX_LED_RGB_ORDER
+    bool "WS2812 LED takes red first (RGB) instead of green first (GRB)"
+    default y if IDF_TARGET_ESP32C6
+    default n
+    help
+        The ESP32-C6-Zero needs RGB. Change it if red and green are swapped.
+
+config RX_LED_GREEN_ALWAYS
+    bool "Keep the green LED on while connected"
+    default n
+    help
+        Otherwise it goes out after 5 seconds.
+
+config RX_WAVE_GPIO
+    int "GPIO of a wave / cover sensor that toggles lamp 0 (-1 = none)"
+    range -1 48
+    default -1
+    help
+        For sensors with a digital output, e.g. an infrared obstacle module.
+        The output must not exceed 3.3 V. On the ESP32-C6 avoid GPIO 4, 5, 8, 9, 15
+        (strapping) and 12, 13 (USB).
+
+config RX_WAVE_ACTIVE_LOW
+    bool "Wave sensor output is low when something is in front of it"
+    default y
+    help
+        True for most infrared obstacle modules. Turn it off if the lamp toggles when
+        the hand moves away instead of when it arrives.
 
 config RX_SETUP_PASSCODE
     int "Setup passcode (8 digits, used for the QR / manual pairing code)"

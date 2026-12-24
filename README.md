@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    NA["Nest Audio<br/>(Matter 控制器)"] -- "Matter over Wi-Fi" --> ESP["ESP32-C5 橋接器"]
+    NA["Nest Audio<br/>(Matter 控制器)"] -- "Matter over Wi-Fi" --> ESP["ESP32-C6 橋接器"]
     ESP -- "BLE 廣播" --> LAMP["BLE 燈"]
     APP["手機 App"] -- "BLE 廣播" --> LAMP
     APP -. "被動監聽，同步狀態" .-> ESP
@@ -28,7 +28,8 @@ Nest Audio ──Matter/Wi-Fi──▶ ESP32 ──BLE 廣播──▶ 燈
 - 一顆 ESP32 可以控制最多 8 盞燈，每盞是一個 Matter 端點
 - 監聽手機 App 的操作，讓 Google Home 上的狀態跟著更新
 - 序列埠 `rx` 指令：配對、測試、監聽、印出配對碼
-- 可在 menuconfig 自訂 Matter 配對密碼、選配一顆實體配對按鈕
+- 揮手或遮擋感測器開關燈，取代牆壁開關（選配，見 [docs/wave-sensor.md](docs/wave-sensor.md)）
+- 可在 menuconfig 自訂 Matter 配對密碼、選配一顆實體按鈕（短按開關燈、長按配對）和 LED 狀態燈
 - 協定的 Python 參考實作與 Linux 工具（監聽、解碼、命令列、MQTT＋Home Assistant 橋接）
 
 ## 目錄
@@ -40,13 +41,14 @@ rx-lamp-bridge/
 │   ├── protocol.md          BLE 協定逆向分析（封包格式、混淆、指令、驗證）
 │   ├── architecture.md      架構、資料流、數值對應
 │   ├── build-firmware.md    建置環境、編譯、燒錄、menuconfig
+│   ├── wave-sensor.md       揮手感測器接線、從 C5 換成 C6-Zero
 │   ├── google-home.md       加入 Google Home、燈的配對、rx 指令、重設
 │   ├── python-tools.md      Python 工具與 MQTT 橋接
 │   └── troubleshooting.md   疑難排解
 ├── firmware/                ESP-IDF＋esp-matter 韌體（ESP32-C5／C6）
-│   ├── main/                app_main.cpp、rx_ble.c/.h、rx_protocol.c/.h、Kconfig
+│   ├── main/                app_main.cpp、rx_ble.c/.h、rx_protocol.c/.h、rx_wave.c/.h、rx_button.c/.h、rx_led.c/.h、Kconfig
 │   ├── make_project.sh      從 esp-matter 的 light 範例產生可編譯的專案
-│   ├── sdkconfig.rx.defaults
+│   ├── sdkconfig.rx.defaults（.esp32c6 是 C6 專用設定）
 │   └── test/                在電腦上比對 C 版和 Python 版
 ├── python/                  Python 參考實作（rxlight）與 Docker 部署
 │   ├── rxlight/
@@ -58,7 +60,7 @@ rx-lamp-bridge/
 
 ## 快速開始
 
-需要：ESP32-C5 開發板、裝了 Docker 的 Linux 電腦、Google Home App＋Nest Audio。詳細步驟見 [docs/build-firmware.md](docs/build-firmware.md) 與 [docs/google-home.md](docs/google-home.md)。
+需要：ESP32-C6 開發板（微雪 ESP32-C6-Zero；ESP32-C5 也可以，指令裡的 `esp32c6` 改成 `esp32c5`）、裝了 Docker 的 Linux 電腦、Google Home App＋Nest Audio。詳細步驟見 [docs/build-firmware.md](docs/build-firmware.md) 與 [docs/google-home.md](docs/google-home.md)。
 
 ```bash
 # 主機
@@ -71,8 +73,8 @@ docker run --rm -it -v ~/esp-work:/work -w /work --device=/dev/ttyACM0 \
 cd /work
 bash rx-lamp-bridge/firmware/make_project.sh /work/rx-matter-build
 cd rx-matter-build
-idf.py set-target esp32c5
-idf.py menuconfig        # RX lamp bridge：燈的數量、配對密碼、配對按鈕 GPIO…
+idf.py set-target esp32c6
+idf.py menuconfig        # RX lamp bridge：燈的數量、配對密碼、按鈕 GPIO…
 idf.py build
 idf.py -p /dev/ttyACM0 erase-flash flash monitor
 ```
@@ -110,7 +112,8 @@ idf.py -p /dev/ttyACM0 flash monitor     # 不要加 erase-flash
 | 真實空中封包（社群公開的同系 App 錄製） | 能正確解碼 |
 | C 版 vs. Python 版（編碼＋解碼） | 5000／5000 組一致，CI 每次 push 都會跑 |
 | `rx_ble.c`、`rx_protocol.c` | ESP-IDF v5.5.5 在 ESP32-C5、C6 完整編譯通過（`-Werror`） |
-| `app_main.cpp` | 已編譯並燒錄到實機，語音開關燈正常（2026-12-18）；CI 不會編譯這個檔案 |
+| `app_main.cpp` | 已編譯並燒錄到實機，語音開關燈正常（ESP32-C5，2026-12-18）；CI 不會編譯這個檔案 |
+| 揮手感測器、按鈕、LED、ESP32-C6 整機 | 判斷邏輯有電腦測試（CI 會跑）；韌體**還沒編譯過、也沒上實機** |
 | 實機 | 色溫方向、亮度範圍、配對時間窗、燈能記住幾支遙控器，都還待實機確認 |
 
 ## 已知限制

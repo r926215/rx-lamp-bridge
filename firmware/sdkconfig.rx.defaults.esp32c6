@@ -1,0 +1,10 @@
+
+# ---- rx lamp bridge, ESP32-C6 only (appended by make_project.sh) ----
+# Written for the Waveshare ESP32-C6-Zero / -Zero-M.
+# Its USB-C port goes straight to the chip. With the default (UART0) console the log shows up
+# there but typing doesn't work, so "rx pair 0" would be impossible.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# BOOT button: short press toggles lamp 0, holding it for 3 s pairs
+CONFIG_RX_PAIR_BUTTON_GPIO=9
+# wave sensor output; harmless while nothing is connected (pulled to the idle level)
+CONFIG_RX_WAVE_GPIO=2
