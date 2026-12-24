@@ -15,11 +15,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <driver/gpio.h>
 #include <esp_matter.h>
 #if CONFIG_ENABLE_CHIP_SHELL
 #include <esp_matter_console.h>
+#include <linenoise/linenoise.h>
 #endif
 #include <app-common/zap-generated/ids/Attributes.h>
 #include <app-common/zap-generated/ids/Clusters.h>
@@ -528,6 +530,30 @@ static int cmd_rx(int argc, char **argv)
     ESP_ERROR_CHECK(esp_console_cmd_register(&cmd));
 }
 
+#if CONFIG_ENABLE_CHIP_SHELL
+// On a USB charger (no computer) the USB console's read() fails at once instead of waiting, and
+// the shell task retries without a pause. At priority 5 that starves app_main, Matter, the
+// button and the LED on a single-core chip. So wait here until there is input.
+static ssize_t console_read(int fd, void *buf, size_t len)
+{
+    ssize_t n;
+    while ((n = read(fd, buf, len)) < 0) vTaskDelay(pdMS_TO_TICKS(100));
+    return n;
+}
+
+static void start_console(void)
+{
+    // init() starts the shell task and also resets the read function, so ours can only be set
+    // afterwards. Stay above the shell task until then, or it would never let us get there.
+    UBaseType_t prio = uxTaskPriorityGet(nullptr);
+    vTaskPrioritySet(nullptr, 6);
+    esp_matter::console::init();
+    linenoiseSetReadFunction(console_read);
+    vTaskPrioritySet(nullptr, prio);
+    register_console();
+}
+#endif
+
 // ------------------------------------------------------------ switching lamp 0 locally
 // Changes the Matter attribute; app_attribute_update_cb() then sends it to the lamp, so
 // Google Home stays in sync. Also works without Wi-Fi.
@@ -690,8 +716,7 @@ extern "C" void app_main()
     esp_matter::console::wifi_register_commands();
     esp_matter::console::factoryreset_register_commands();
     esp_matter::console::attribute_register_commands();
-    esp_matter::console::init();
-    register_console();
+    start_console();
 #else
     ESP_LOGW(TAG, "CONFIG_ENABLE_CHIP_SHELL is off: no console, 'rx' commands unavailable");
 #endif

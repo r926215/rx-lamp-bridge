@@ -15,6 +15,7 @@
 | `Permission denied: '/dev/ttyACM0'`（原生安裝） | `sudo usermod -aG dialout $USER`，登出再登入 |
 | WSL 裡看不到開發板 | 每次插上板子都要重新 `usbipd attach --wsl --busid …` |
 | 看得到 log，但打字沒反應（ESP32-C6-Zero） | `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` 沒開，通常是沿用舊的 build 資料夾；照 [wave-sensor.md](wave-sensor.md#從-esp32-c5-換過來) 重建 |
+| 接電腦正常，接 USB 充電器就完全沒反應（ESP32-C6-Zero） | 2026-12-25 以前的韌體，沒接電腦時序列埠指令列會占滿 CPU。`git pull` 後更新韌體，見 [build-firmware.md](build-firmware.md#只改了-firmwaremain) |
 
 ## Matter／Google Home
 
