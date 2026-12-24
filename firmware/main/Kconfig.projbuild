@@ -18,7 +18,7 @@ config RX_CCT_WARM_IS_0
     bool "Colour temperature value 0 means warm light"
     default y
     help
-        Not confirmed on real hardware. If Google's "warmer" makes the lamp cooler,
+        Confirmed on real hardware. If Google's "warmer" makes your lamp cooler,
         turn this off.
 
 config RX_REPEATS
